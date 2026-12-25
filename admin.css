@@ -58,3 +58,7 @@ canvas{display:block;cursor:grab;width:100%;height:clamp(310px,53vh,680px);touch
 
 
 .meshStage .pullPreview{position:absolute;inset:0;pointer-events:none;height:100%;width:100%}.meshStage .pullPreview[hidden]{display:none}.meshStage canvas.pulling{cursor:ns-resize}.modelTools .row{flex-wrap:wrap}
+
+.match{padding:14px;margin:14px 0;border:1px solid #e2e7eb;border-radius:12px;background:#f5f8fb;color:#152138;font-size:14px}.match p{border-bottom:1px solid #e1e5e8;margin:4px 0;padding:6px 0}.match small{font-size:12px}
+#choices{margin-top:14px;gap:6px}#choices button{display:inline-flex;align-items:center;gap:6px;padding:6px 9px}#choices .row{gap:6px}article svg{vertical-align:middle}
+.login{max-width:480px;margin:6vh auto}.login .agree{display:flex;align-items:start;gap:10px;margin:10px 0}.agree input{width:auto;flex:none}.login details{margin-top:16px}.login details p{white-space:pre-line;max-height:180px;overflow:auto}.login [role=alert]{color:#a44100;margin:8px 0}.login summary{cursor:pointer}.login button{margin:8px 4px 0 0}

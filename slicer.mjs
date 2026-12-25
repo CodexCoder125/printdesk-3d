@@ -3,7 +3,14 @@ export function parseGcode(text){
  const weight=text.match(/(?:total\s+)?filament used \[g\]\s*[:=]\s*([\d., ]+)/i)?.[1]
  const duration=text.match(/(?:estimated printing time|model printing time)[^=\r\n:]*[=:]([^\r\n;]+)/i)?.[1]||''
  const seconds=Number(text.match(/;\s*TIME:(\d+)/i)?.[1])||[...duration.matchAll(/(\d+)\s*([dhms])/gi)].reduce((a,m)=>a+Number(m[1])*({d:86400,h:3600,m:60,s:1}[m[2].toLowerCase()]),0)
- return {grams:weight?.split(',').reduce((a,x)=>a+Number(x),0),hours:seconds/3600}
+ const extra={}
+ const value=k=>text.match(new RegExp('^;\\s*'+k+'\\s*[:=]\\s*([^;\\r\\n]+)','mi'))?.[1].trim()
+ const dims=['X','Y','Z'].map(a=>Number(value('MAX'+a))-Number(value('MIN'+a)))
+ if(dims.every(x=>x>0))extra.size=dims.map(x=>+x.toFixed(4))
+ const material=value('filament_type'),machine=value('printer_model')
+ if(material)extra.material=material
+ if(machine)extra.machine=machine
+ return {...extra,grams:weight?.split(',').reduce((a,x)=>a+Number(x),0),hours:seconds/3600}
 }
 export async function sliced(file){
  if(!file.name.toLowerCase().endsWith('.3mf'))return parseGcode(await file.slice(0,150000).text()+'\n'+await file.slice(-150000).text())

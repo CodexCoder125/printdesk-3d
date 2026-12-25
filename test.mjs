@@ -84,6 +84,45 @@ header.writeUInt32LE(0x04034b50);header.writeUInt16LE(fname.length,26)
 directory.writeUInt32LE(0x02014b50);directory.writeUInt16LE(8,10);directory.writeUInt32LE(compressed.length,20);directory.writeUInt16LE(fname.length,28)
 end.writeUInt32LE(0x06054b50);end.writeUInt32LE(directory.length+fname.length,12);end.writeUInt32LE(header.length+fname.length+compressed.length,16)
 assert.deepEqual(await sliced(new File([header,fname,compressed,directory,fname,end],'test.3mf')),{grams:23.5,hours:2.5})
+import {fit} from './fit.mjs'
+const printer={name:'P',tech:'FDM',bedX:180,bedY:200,bedZ:150,supports:'PLA, PETG'}
+const sampleJob={size:[190,160,140],material:'PLA',tech:'FDM'}
+assert.equal(fit(printer,sampleJob).rank,1)
+assert.equal(fit(printer,{...sampleJob,sliced:true}).rank,3)
+assert.equal(fit(printer,{...sampleJob,size:[180,200,150]}).rank,0)
+assert.equal(fit(printer,{...sampleJob,material:'ABS'}).rank,3)
+assert.equal(fit(printer,{...sampleJob,tech:'SLA'}).rank,3)
+assert.equal(fit(printer,{...sampleJob,size:[]}).rank,2)
+assert.deepEqual(parseGcode(';MINX:2\n;MINY:3\n;MINZ:0\n;MAXX:22\n;MAXY:33\n;MAXZ:8\n; filament_type = PLA').size,[20,30,8])
+import {identities} from './identity.mjs'
+import {DatabaseSync} from 'node:sqlite'
+{
+ const db=new DatabaseSync(':memory:'),sql=s=>db.prepare(s)
+ const people=new Map()
+ const env={PD_OPERATOR:'Test',PD_CONTACT:'Test',PD_POLICY:'Test',PD_CONSENT:'Test',PD_TERMS:'Test',PD_SMS:'yes',SMSRU_API_ID:'test',PD_PHONE_KEY:'x'.repeat(32),PD_FOREIGN:'yes',VK_ID:'1',YANDEX_ID:'2',YANDEX_SECRET:'demo',GOOGLE_ID:'3',GOOGLE_SECRET:'demo',GITHUB_ID:'4',GITHUB_SECRET:'demo'}
+ let code,cookie
+ const access=identities({db,sql,env,add:name=>people.set(name,{active:true}),user:k=>people.get(k),transport:async(url,args)=>{
+  if(args?.to){code=args.msg.match(/\d{6}/)[0];return {sms:{[args.to]:{status:'OK'}}}}
+  if(args){assert.ok(args.code_verifier);return {access_token:'demo',user_id:12}}
+  return {id:'test',sub:'test'}
+ }})
+ const accept={terms:true,privacy:true,version:access.info.version}
+ const sms={...accept,action:'sms',phone:'+79000000000'}
+ assert.ok((await access.start(sms)).sent)
+ await assert.rejects(access.start({...sms,code:'wrong'}))
+ assert.match((await access.start({...sms,code})).login,/^sms_/)
+ await assert.rejects(access.start({...sms,code}))
+ for(const provider of ['google','github','vk','yandex']){
+  const flow=await access.start({...accept,action:'oauth',provider},'http://localhost:3030',{setHeader:(k,v)=>cookie=v.split(';')[0]})
+  const state=new URL(flow.redirect).searchParams.get('state')
+  const req={headers:{host:'localhost:3030',cookie},url:'/auth/'+provider+'?code=demo&device_id=demo&state='+state}
+  await assert.rejects(access.finish({...req,headers:{...req.headers,cookie:''}}))
+  assert.ok((await access.finish(req)).startsWith(provider+'_'))
+  await assert.rejects(access.finish(req))
+ }
+ assert.equal(sql('SELECT COUNT(*) AS n FROM consents').get().n,5)
+ db.close()
+}
 const password='test-only-secret'
 const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,ADMIN_PASSWORD:password,PORT:'38317',DB_FILE:':memory:'},stdio:['ignore','pipe','inherit']})
 try{
@@ -98,6 +137,15 @@ try{
  return body
  }
  await call('read',{},401)
+ const info=await (await fetch('http://127.0.0.1:38317/access')).json()
+ const registration={name:'isolated',password,repeat:password,version:info.version,terms:true,privacy:true}
+ await call('register',{...registration,privacy:false},400)
+ await call('register',{...registration,terms:false},400)
+ await call('register',{...registration,version:'wrong'},400)
+ await call('register',registration)
+ const newUser=await call('read')
+ assert.equal(newUser.shop,'isolated');assert.equal(newUser.system,undefined);assert.equal(newUser.items.length,0)
+ await call('platform',{data:{title:'No',message:''}},400)
  await call('login',{name:'admin',password})
  await call('invite',{name:'worker',password})
  const owner=cookie

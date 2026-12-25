@@ -54,7 +54,8 @@ export async function original(item){
  if(!res.ok)throw Error('Не удалось прочитать исходник. Обновите страницу и войдите заново.')
  return new File([await res.blob()],item.filename)
 }
-export async function openEditor({file,item={},save,download,catalog=[]}){
+import {matchHTML,materials} from './fit.mjs'
+export async function openEditor({items=[],file,item={},save,download,catalog=[]}){
  const dialog=document.createElement('dialog')
  dialog.className='meshDialog'
  dialog.innerHTML='<p role="status">Открываю геометрию…</p>'
@@ -90,6 +91,7 @@ export async function openEditor({file,item={},save,download,catalog=[]}){
   <div class="meshAxes">${axes.map((a,i)=>`<label>${a}<input data-rot="${i}" type="number" step="any" required min="-3600" max="3600"></label>`).join('')}</div>
   <h3>Отражение</h3><div class="meshAxes">${axes.map(a=>tool(a,'↔ '+a)).join('')}</div>
   <hr><div class="meshAxes"><label>Тип<select name="tech"><option>FDM</option><option ${item.tech==='SLA'?'selected':''}>SLA</option></select></label><label>Часы<input name="hours" type="number" step="any" min="0" value="${text(item.hours||0)}"></label><label>Г / мл<input name="grams" type="number" step="any" min="0" value="${text(item.grams||0)}"></label></div>
+  <label>Материал<select name="material"></select></label><div id="match"></div>
   <label>Группа<input name="group" maxlength="120" value="${text(item.group)}"></label>
   <label>Примечания<input name="note" maxlength="500" value="${text(item.note)}"></label>
   <div role="alert" id="meshError"></div>
@@ -97,6 +99,11 @@ export async function openEditor({file,item={},save,download,catalog=[]}){
   </section></form>`
   const q=k=>dialog.querySelector(k),form=q('form'),f=form.elements
   scene=display(q('canvas'))
+  let dims
+  const checkFit=()=>q('#match').innerHTML=matchHTML(items,{size:dims,tech:f.tech.value,material:f.material.value,grams:f.grams.value})
+  f.material.innerHTML=materials(items,f.tech.value,item.material)
+  f.tech.onchange=()=>{f.material.innerHTML=materials(items,f.tech.value,'');checkFit()}
+  f.material.onchange=f.grams.oninput=checkFit
   function snapshot(){return {source,edit}}
   function remember(){
    undo.push(snapshot())
@@ -115,7 +122,8 @@ export async function openEditor({file,item={},save,download,catalog=[]}){
    q('button[type=submit]').textContent=source!==initial&&!isNew?'Сохранить как новую модель':isNew?'Добавить в каталог':'Сохранить изменения'
    if(q('button[value=copy]'))q('button[value=copy]').hidden=source!==initial
    q('[data-tool=undo]').dataset.ready=undo.length?'yes':''
-   q('#dimensions').textContent=bounds(output).size.map(fmt).join(' × ')+' мм'
+   dims=bounds(output).size;checkFit()
+   q('#dimensions').textContent=dims.map(fmt).join(' × ')+' мм'
    for(let i=0;i<3;i++){
     q('[data-dim="'+i+'"]').value=Number((Math.abs(edit[i])*box.size[i]).toPrecision(8))
     q('[data-rot="'+i+'"]').value=edit[i+3]
@@ -159,7 +167,7 @@ export async function openEditor({file,item={},save,download,catalog=[]}){
    e.preventDefault()
    if(saving)return
    const copy=e.submitter?.value==='copy'
-   const data={name:f.title.value.trim()+(copy?' — копия':''),group:f.group.value,tech:f.tech.value,filename,edit,faces:source.length/9,size:bounds(output).size.map(fmt),note:f.note.value,grams:f.grams.value,hours:f.hours.value}
+   const data={name:f.title.value.trim()+(copy?' — копия':''),group:f.group.value,material:f.material.value,tech:f.tech.value,filename,edit,faces:source.length/9,size:bounds(output).size.map(fmt),note:f.note.value,grams:f.grams.value,hours:f.hours.value}
    saving=true
    q('#meshError').textContent='Сохранение…'
    try{

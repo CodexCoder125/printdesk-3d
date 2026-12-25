@@ -1,9 +1,11 @@
+import {entry} from './entry.mjs'
+import {presets,kinds,colors,matchHTML,modelCheck} from './fit.mjs'
 import {openEditor,original,starter,persist} from './editor.mjs'
 import {parseMesh,bounds,transform} from './mesh.mjs'
 import {display} from './render3d.mjs'
 async function saveMesh(...args){state=await persist(state,...args);go('models')}
 function openMesh(file,item){
- return openEditor({file,item,catalog:list('models'),save:saveMesh,download:saveBlob})
+ return openEditor({file,item,items:state.items,catalog:list('models'),save:saveMesh,download:saveBlob})
 }
 function importFile(file){
  if(!file)return
@@ -51,11 +53,11 @@ let state,page='home',draft={},editing=0,month=new Date(),techFilter='',preview
 const tech=['Технология','FDM','SLA']
 const aux={name:'Модель',watts:['Мощность, Вт',100],note:'Описание'}
 const fields={
- models:{name:'Название',group:'Группа',tech,grams:['Расход, г / мл',100],hours:['Время, ч',3],note:'Примечания'},
+ models:{name:'Название',group:'Группа',tech,material:'Материал',mx:['X, мм',0],my:['Y, мм',0],mz:['Z, мм',0],machine:'Профиль G-code',grams:['Расход, г / мл',100],hours:['Время, ч',3],note:'Примечания'},
  calendar:{name:'Событие',due:'Дата',time:'Время',note:'Описание'},
- printers:{name:'Модель',tech,group:'Группа',life:['Ресурс, ч',5000],watts:['Мощность, Вт',150],status:['Состояние','Свободен','Печатает','Обслуживание']},
+ printers:{name:'Модель',tech,bedX:['Ширина X, мм',0],bedY:['Глубина Y, мм',0],bedZ:['Высота Z, мм',0],supports:'Материалы через запятую',group:'Группа',life:['Ресурс, ч',5000],watts:['Мощность, Вт',150],status:['Состояние','Свободен','Печатает','Обслуживание']},
  dryers:aux,baths:aux,lamps:aux,stations:aux,
- stock:{name:'Марка и цвет',tech,left:['Остаток, г / мл',1000],brand:'Бренд',color:'Цвет',shelf:'Полка'},
+ stock:{name:'Название катушки / смолы',tech,material:'Вид материала',left:['Остаток, г / мл',1000],brand:'Бренд',color:'Цвет',shelf:'Полка'},
  goods:{name:'Изделие',sku:'Артикул',left:['Остаток, шт.',0]},
  parts:{name:'Название',shelf:'Полка',left:['Остаток',1]}
 }
@@ -76,12 +78,22 @@ function inputs(schema){
  const [label,...opts]=Array.isArray(v)?v:[v],num=typeof opts[0]==='number'
  const value=draft[k]??(num?opts[0]:'')
  const control=opts.length&&!num?`<select name="${k}">${opts.map(o=>`<option ${o===value?'selected':''}>${o}</option>`).join('')}</select>`:
- `<input name="${k}" type="${num?'number':k==='due'?'date':k==='time'?'time':'text'}" value="${esc(value)}" ${num?'required min="0" step="any"':k==='name'||k==='due'?'required':''} maxlength="500">`
+ `<input name="${k}" type="${num?'number':k==='due'?'date':k==='time'?'time':'text'}" value="${esc(value)}" ${num?'required min="0" step="any"':k==='name'||k==='due'?'required':''} ${['material','color'].includes(k)?'list="'+k+'List"':''} maxlength="500">`
  return `<label>${label}${control}</label>`
  }).join('')+'</div>'
 }
 function go(p,d={},id=0){
  page=Object.hasOwn(nav,p)?p:'home';draft=d;editing=id;techFilter='';render();scrollTo(0,0)
+}
+function assortment(data){
+ const groups=new Map()
+ for(const x of data){
+  const k=x.tech+' · '+(x.material||'Вид не указан')
+  if(!groups.has(k))groups.set(k,new Map())
+  const group=groups.get(k),color=x.color||x.name
+  group.set(color,(group.get(color)||0)+Number(x.left||0))
+ }
+ return groups.size?'<section class="card"><h2>Ассортимент</h2><div class="grid">'+[...groups].map(([key,group])=>'<div><b>'+esc(key)+'</b>'+[...group].map(([color,n])=>'<div class="line"><span>'+swatch(color)+esc(color)+'</span><strong>'+(n?+n.toFixed(2)+(key.startsWith('SLA')?' мл':' г'):'Нет в наличии')+'</strong></div>').join('')+'</div>').join('')+'</div></section>':''
 }
 function content(){
  if(page==='home')return home()
@@ -89,20 +101,51 @@ function content(){
  const data=list(page).filter(x=>!techFilter||techFilter===x.tech)
  return (page==='calendar'?calendarView():'')+
  (filter?`<div class="bar"><div class="row">${['','FDM','SLA'].map(t=>btn('filter',t||'Все',t,t===techFilter?'active':'')).join('')}</div>${page==='models'?`<div class="row">${state.users?btn('starter','＋ Быстрый старт','','primary'):''}${studio()}</div>`:''}</div>`:'')+
+ (page==='stock'?assortment(data):'')+
  (page==='models'&&state.users?`<label id="meshDrop"><strong>Загрузить 3D-модель</strong><span>Перетащи STL или 3MF сюда · до 80 МБ</span><b>Выбрать файл</b><input id="meshInput" type="file" accept=".stl,.3mf" aria-label="Загрузить 3D-модель"></label>`:'')+
  (page==='models'?`<details class="card" ${editing?'open':''}><summary>Карточка без геометрии · данные слайсера</summary>`:'')+
  `<form class="card" id="entry">${page==='models'?'<label class="drop">Заполнить вес и время из G-code или 3MF<input type="file" id="gcode" accept=".gcode,.3mf"></label>':''}
- ${inputs(fields[page])}<div class="row"><button class="primary">${editing?'Сохранить':page==='models'?'Добавить в каталог':'Добавить'}</button>${editing?btn('cancel','Отмена'):''}</div></form>${page==='models'?'</details>':''}
- <div class="grid">${data.map(x=>`<article>${x.imported?`<small>${esc(x.filename.split('.').pop().toUpperCase())} · ${esc(x.size.join(' × '))} мм</small>`:''}<h2>${esc(x.name)}</h2>${Object.entries(fields[page]).slice(1).filter(([k])=>x[k]!==undefined&&x[k]!=='').map(([k,v])=>line(Array.isArray(v)?v[0]:v,x[k])).join('')}<hr><div class="row">${page==='stock'?btn('receive','Приход',x.id)+btn('issue','Списание',x.id):''}${x.imported?btn('mesh','Смотреть и редактировать',x.id,'primary'):x.shape?studio(x,'Конструктор')+btn('fromShape','Редактор 3D',x.id)+btn('stl','↓ STL',x.id):btn('edit','Изменить',x.id)}${state.users?btn('delete','Удалить',x.id):''}</div></article>`).join('')}</div>`
+ ${page==='printers'?'<label>Заполнить по модели<select id="preset"><option value="">Свой принтер</option>'+presets.map(([n],i)=>'<option value="'+i+'">'+n+'</option>').join('')+'</select></label><small>Проверьте область печати и дополните список материалов по паспорту принтера. 0 означает неизвестный размер.</small>':''}
+ ${inputs(fields[page])}
+ <datalist id="materialList"></datalist><datalist id="colorList">${Object.keys(colors).map(c=>'<option>'+c+'</option>').join('')}</datalist>
+ ${page==='stock'||page==='printers'?'<div id="choices" class="row"></div>':''}
+ ${page==='models'?'<input name="sliced" type="hidden" value="'+esc(draft.sliced||'')+'"><div id="estimate"></div>':''}<div class="row"><button class="primary">${editing?'Сохранить':page==='models'?'Добавить в каталог':'Добавить'}</button>${editing?btn('cancel','Отмена'):''}</div></form>${page==='models'?'</details>':''}
+ <div class="grid">${data.map(x=>`<article>${x.imported?`<small>${esc(x.filename.split('.').pop().toUpperCase())} · ${esc(x.size.join(' × '))} мм</small>`:''}<h2>${page==='stock'?swatch(x.color):''}${esc(x.name)}</h2>${Object.entries(fields[page]).slice(1).filter(([k])=>x[k]!==undefined&&x[k]!=='').map(([k,v])=>line(Array.isArray(v)?v[0]:v,x[k])).join('')}<hr><div class="row">${page==='models'?btn('fit','Подбор принтера',x.id):''}${page==='stock'?btn('receive','Приход',x.id)+btn('issue','Списание',x.id):''}${x.imported?btn('mesh','Смотреть и редактировать',x.id,'primary'):x.shape?studio(x,'Конструктор')+btn('fromShape','Редактор 3D',x.id)+btn('stl','↓ STL',x.id):btn('edit','Изменить',x.id)}${state.users?btn('delete','Удалить',x.id):''}</div></article>`).join('')}</div>`
+}
+function swatch(c){
+ return Object.hasOwn(colors,c)?'<svg width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="9" stroke="#9fa8b5" fill="'+colors[c]+'"/></svg> ':''
+}
+function wireEquipment(){
+ const form=$('#entry'),f=form.elements
+ const refresh=()=>{
+  const options=kinds[f.tech.value]||[]
+  $('#materialList').innerHTML=options.map(k=>'<option>'+k+'</option>').join('')
+  if(page==='models'){
+   $('#estimate').innerHTML=matchHTML(state.items,Object.fromEntries(new FormData(form)))
+   return
+  }
+  $('#choices').innerHTML=options.map(k=>btn('kind',k,k)).join('')+(page==='stock'?'<div class="row">'+Object.keys(colors).map(c=>btn('color',swatch(c)+c,c)).join('')+'</div>':'')
+ }
+ if($('#preset'))$('#preset').onchange=e=>{
+  if(!e.target.value)return
+  const [name,x,y,z]=presets[e.target.value]
+  Object.assign(f.name,{value:name});f.bedX.value=x;f.bedY.value=y;f.bedZ.value=z;f.tech.value='FDM';f.supports.value='PLA, PETG, TPU';refresh()
+ }
+ form.oninput=e=>{
+  if(e.target===f.tech){if(f.material)f.material.value='';if(f.supports)f.supports.value=''}
+  if(page==='models'||e.target===f.tech)refresh()
+ }
+ refresh()
 }
 function render(){
  preview?.close();preview=null
- if(!state){root.innerHTML=`<form id="login" class="card login">${brand}<h2>Вход в мастерскую</h2><label>Логин<input required name="name" autocomplete="username"></label><label>Пароль<input type="password" required name="password" autocomplete="current-password"></label><button class="primary">Войти</button></form>`;return}
+ if(!state){entry(root,brand);return}
  root.innerHTML=`<aside class="${state.system?'owner':''}">${brand.replace('Printdesk',()=>esc(state.site.title))}${studio(null,'⬡　Админ-панель')}
  ${Object.entries(nav).map(([k,v],i)=>(['printers','stock'].includes(k)?'<hr>':'')+`<button title="${v}" data-a="nav" data-id="${k}" class="${page===k?'active':''}"><i>${Array.from('⌂◇▧▨≋≈☼◉◍▩⚙')[i]}</i><span>${v}</span></button>`).join('')}${state.users?'<hr>'+btn('export','Экспорт JSON'):''}</aside>
  <header>${btn('menu','☰')}${state.system?'<a class="adminShort" href="/admin">Админ-панель</a>':''}<b>${nav[page]}</b><input id="global" placeholder="Поиск…" autocomplete="off"><div id="found"></div>${btn('logout',esc(state.login)+' · Выйти')}</header>
  <main>${state.site.message?`<div class="news">${esc(state.site.message)}</div>`:''}<div class="bar"><h1>${nav[page]}</h1>${page==='home'?studio():''}</div>${content()}</main>
  <footer>${['home','models','stock','printers'].map((k,i)=>btn('nav',['Главная','Модели','Склад','Принтеры'][i],k)).join('')}${btn('menu','Разделы')}</footer>`
+ if(['models','stock','printers'].includes(page))wireEquipment()
  if(page==='models'&&$('#meshInput')){
   const zone=$('#meshDrop')
   zone.ondragover=e=>{e.preventDefault();zone.classList.add('dragging')}
@@ -121,12 +164,16 @@ root.onchange=async({target:t})=>{
  if(t.id==='meshInput'){const file=t.files[0];t.value='';importFile(file);return}
  if(t.id!=='gcode'||!t.files.length)return
  try{
- const file=t.files[0],{grams,hours}=await sliced(file)
+ const file=t.files[0],{grams,hours,size,material,machine}=await sliced(file)
  if(!t.isConnected)return
  const f=t.form.elements
  if(!f.name.value)f.name.value=file.name.replace(/\.[^.]+$/,'')
+ f.sliced.value='yes';f.machine.value=machine||'';f.material.value=material||'';f.tech.value='FDM'
+ ;['mx','my','mz'].forEach((k,i)=>f[k].value=size?.[i]||0)
+ f.grams.value=0;f.hours.value=0
  if(grams){f.grams.value=grams;f.tech.value='FDM'}
  if(hours)f.hours.value=hours.toFixed(5)
+ f.grams.dispatchEvent(new Event('input',{bubbles:true}))
  if(!grams||!hours)alert('Проверьте вес и время вручную. Часть данных не найдена.')
  }catch(e){alert(e.message)}
 }
@@ -144,6 +191,29 @@ root.onclick=async e=>{
  if(!a)return
  if(a==='menu'){document.body.classList.toggle('expanded');return}
  document.body.classList.remove('expanded')
+ if(a==='kind'||a==='color'){
+  const f=$('#entry').elements
+  if(page==='printers'){
+   const set=new Set(f.supports.value.split(',').map(x=>x.trim()).filter(Boolean))
+   if(set.has(id))set.delete(id);else set.add(id)
+   f.supports.value=[...set].join(', ')
+  }else{
+   const before=[f.material.value,f.color.value].filter(Boolean).join(' · ')
+   f[a==='kind'?'material':'color'].value=id
+   if(!f.name.value||f.name.value===before)f.name.value=[f.material.value,f.color.value].filter(Boolean).join(' · ')
+  }
+  return
+ }
+ if(a==='fit'){
+  const m=find(id)
+  if(m.shape){
+   const {triangles}=build(m)
+   const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x)
+   for(const tri of triangles)for(const p of tri)for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],p[i]);hi[i]=Math.max(hi[i],p[i])}
+   modelCheck(state.items,{...m,size:hi.map((v,i)=>v-lo[i])})
+  }else modelCheck(state.items,m)
+  return
+ }
  if(a==='nav')go(id)
  if(a==='logout'){sessionStorage.removeItem('draft-'+state.login);await api('logout')}
  if(a==='filter'){techFilter=id;draft=id?{tech:id}:{};editing=0;render()}

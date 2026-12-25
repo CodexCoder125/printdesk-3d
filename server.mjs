@@ -1,9 +1,11 @@
+import {identities} from './identity.mjs'
 import {build,initial} from './geometry.mjs'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scryptSync,timingSafeEqual} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {price,stages,used} from './pricing.mjs'
+if(process.loadEnvFile&&process.env.DB_FILE!==':memory:'){try{process.loadEnvFile('.env')}catch(e){if(e.code!=='ENOENT')throw e}}
 const db=new DatabaseSync(process.env.DB_FILE||'printdesk.sqlite')
 db.exec(`CREATE TABLE IF NOT EXISTS users(login TEXT PRIMARY KEY,hash TEXT,active INTEGER);
 CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,data TEXT);
@@ -61,7 +63,7 @@ function mutate(b,login){
   if(!name||name.length>160||typeof filename!=='string'||filename.length>300||!/[.](stl|3mf)$/i.test(filename))fail('Проверьте название')
   if(!Array.isArray(d.edit)||d.edit.length!==6||!d.edit.every((v,i)=>Number.isFinite(v)&&Math.abs(v)<=10000&&(i>=3||Math.abs(v)>=0.00001)))fail('Проверьте масштаб и углы')
   if(!Number.isInteger(d.faces)||d.faces<1||d.faces>1500000||!Array.isArray(d.size)||d.size.length!==3||!d.size.every(v=>Number.isFinite(v)&&v>=0&&v<=2e8))fail('Проверьте геометрию')
-  const record=JSON.stringify({name,filename,imported:true,edit:d.edit,faces:d.faces,size:d.size,tech:d.tech==='SLA'?'SLA':'FDM',group:String(d.group||'').slice(0,120),note:String(d.note||'').slice(0,500),hours:Number(d.hours)||0,grams:Number(d.grams)||0})
+  const record=JSON.stringify({name,filename,material:String(d.material||'').slice(0,100),imported:true,edit:d.edit,faces:d.faces,size:d.size,tech:d.tech==='SLA'?'SLA':'FDM',group:String(d.group||'').slice(0,120),note:String(d.note||'').slice(0,500),hours:Number(d.hours)||0,grams:Number(d.grams)||0})
   if(b.id)sql('UPDATE items SET data=? WHERE id=? AND shop=?').run(record,r.id,shop)
   else{
    const id=sql("INSERT INTO items(kind,data,shop) VALUES('models',?,?)").run(record,shop).lastInsertRowid
@@ -137,7 +139,7 @@ function mutate(b,login){
    d.total=price(d)
    d.stage=stages[0]
    d.created=new Date().toISOString()
-  }else if(['left','rate','machine','life','watts'].some(k=>k in d&&!(Number(d[k])>=0&&Number(d[k])<=1e9)))fail('Неверное число')
+  }else if(['left','rate','bedX','bedY','bedZ','mx','my','mz','life','watts',...(b.kind==='models'?[]:['machine'])].some(k=>k in d&&!(Number(d[k])>=0&&Number(d[k])<=1e9)))fail('Неверное число')
   if(b.id){
    if(!r||r.kind!==b.kind||r.kind==='orders')fail('Недоступно')
    change(r,d)
@@ -147,6 +149,12 @@ function mutate(b,login){
  sql('INSERT INTO audit(at,actor,action,shop) VALUES(?,?,?,?)').run(new Date().toISOString(),login,b.action+' '+detail,shop)
  db.exec('UPDATE meta SET rev=rev+1')
 }
+const identity=identities({db,sql,add,user})
+function signIn(res,login){
+ const id=token()
+ sessions.set(id,{shop:user(login).shop,login,until:Date.now()+28800000})
+ res.setHeader('Set-Cookie','pd='+id+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800')
+}
 let attempts=[]
 createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
@@ -154,10 +162,19 @@ createServer(async(req,res)=>{
  const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))}
  try{
   if(!['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host))return json(403,{})
-  const files={'/tools.mjs':'tools.mjs','/solid.mjs':'solid.mjs','/manifold.mjs':'manifold.mjs','/manifold.wasm':'manifold.wasm','/mesh.mjs':'mesh.mjs','/editor.mjs':'editor.mjs','/render3d.mjs':'render3d.mjs','/admin':'admin.html','/admin.mjs':'admin.mjs','/admin.css':'admin.css','/geometry.mjs':'geometry.mjs','/viewer.mjs':'viewer.mjs','/':'index.html','/app.mjs':'app.mjs','/slicer.mjs':'slicer.mjs','/pricing.mjs':'pricing.mjs','/style.css':'style.css'}
+  const files={'/entry.mjs':'entry.mjs','/fit.mjs':'fit.mjs','/tools.mjs':'tools.mjs','/solid.mjs':'solid.mjs','/manifold.mjs':'manifold.mjs','/manifold.wasm':'manifold.wasm','/mesh.mjs':'mesh.mjs','/editor.mjs':'editor.mjs','/render3d.mjs':'render3d.mjs','/admin':'admin.html','/admin.mjs':'admin.mjs','/admin.css':'admin.css','/geometry.mjs':'geometry.mjs','/viewer.mjs':'viewer.mjs','/':'index.html','/app.mjs':'app.mjs','/slicer.mjs':'slicer.mjs','/pricing.mjs':'pricing.mjs','/style.css':'style.css'}
   if(Object.hasOwn(files,req.url)){
    res.setHeader('Content-Type',req.url.endsWith('.wasm')?'application/wasm':(files[req.url].endsWith('.html')?'text/html':req.url.endsWith('css')?'text/css':'text/javascript')+'; charset=utf-8')
    return res.end(readFileSync(new URL(files[req.url],import.meta.url)))
+  }
+  if(req.method==='GET'&&req.url==='/access')return json(200,identity.info)
+  if(req.method==='GET'&&req.url.startsWith('/auth/')){
+   res.setHeader('Referrer-Policy','no-referrer')
+   try{
+    const login=await identity.finish(req)
+    signIn(res,login);res.writeHead(303,{Location:'/'})
+   }catch{res.writeHead(303,{Location:'/#auth-error'})}
+   return res.end()
   }
   const sid=req.headers.cookie?.match(/(?:^|; )pd=([a-f0-9]+)/)?.[1]
   const session=sessions.get(sid)
@@ -187,15 +204,20 @@ createServer(async(req,res)=>{
   for await(const chunk of req){raw+=chunk;if(raw.length>215000)fail('Запрос слишком большой')}
   const b=JSON.parse(raw)
   if(b.action==='mesh')delete b.bytes
+  if(['register','sms','oauth'].includes(b.action)){
+   if(config().paused)fail('Регистрация временно отключена')
+   const result=await identity.start(b,'http://'+req.headers.host,res)
+   if(!result.login)return json(200,result)
+   signIn(res,result.login)
+   return json(200,{ok:true})
+  }
   if(b.action==='login'){
    attempts=attempts.filter(t=>Date.now()-t<60000)
    if(attempts.length>=10)fail('Повторите через минуту')
    attempts.push(Date.now())
    const u=user(b.name),[salt,hash]=u?.hash.split(':')||[]
    if(!u?.active||!user(u.shop)?.active||!timingSafeEqual(scryptSync(b.password,salt,64),Buffer.from(hash,'hex')))fail('Вход отклонён')
-   const id=token()
-   sessions.set(id,{shop:u.shop,login:b.name,until:Date.now()+28800000})
-   res.setHeader('Set-Cookie','pd='+id+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800')
+   signIn(res,b.name)
    return json(200,view(b.name))
   }
   if(b.action==='logout')sessions.delete(sid)

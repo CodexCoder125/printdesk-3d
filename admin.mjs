@@ -138,7 +138,7 @@ root.onclick=async e=>{
   await openEditor({
    file:new File([stl(mesh)],f.name.value+'.stl'),
    item:{name:f.name.value,tech:f.tech.value,group:f.group.value,hours:f.hours.value},
-   catalog:state.items.filter(o=>o.kind==='models'),
+   items:state.items,catalog:state.items.filter(o=>o.kind==='models'),
    download:(bytes,name)=>{
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([bytes]));a.download=name;a.click()
