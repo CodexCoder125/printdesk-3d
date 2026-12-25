@@ -1,3 +1,4 @@
+import {build,initial} from './geometry.mjs'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scryptSync,timingSafeEqual} from 'node:crypto'
@@ -13,6 +14,12 @@ const sql=q=>db.prepare(q), token=()=>randomBytes(32).toString('hex')
 const fail=m=>{throw Error(m)}
 for(const table of ['users','items','audit']){
  if(!sql('PRAGMA table_info('+table+')').all().some(c=>c.name==='shop'))db.exec("ALTER TABLE "+table+" ADD COLUMN shop TEXT NOT NULL DEFAULT 'admin'")
+}
+db.exec("CREATE TABLE IF NOT EXISTS platform(id INTEGER PRIMARY KEY, data TEXT)")
+const config=()=>JSON.parse(sql('SELECT data FROM platform WHERE id=1').get()?.data||'{"title":"Printdesk","message":"","paused":false}')
+function systemInfo(){
+ return {counts:sql('SELECT shop,kind,count(*) AS n FROM items GROUP BY shop,kind').all(),
+  events:sql('SELECT at,actor,shop,substr(action,1,instr(action,\' \')-1) AS operation FROM audit ORDER BY id DESC LIMIT 150').all()}
 }
 function add(login,password,shop='admin'){
  if(!/^[a-zA-Z0-9_.-]{3,32}$/.test(login)||typeof password!=='string'||password.length<12||password.length>256)fail('Логин 3–32 латинских символа, пароль 12–256 символов')
@@ -34,7 +41,7 @@ const rev=()=>sql('SELECT rev FROM meta').get().rev
 function view(login){
  const {shop}=user(login)
  const users=login==='admin'?sql('SELECT login,active,shop FROM users').all():sql('SELECT login,active,shop FROM users WHERE shop=?').all(shop)
- return {login,shop,rev:rev(),items:rows(shop),...(shop===login?{users,audit:sql('SELECT * FROM audit WHERE shop=? ORDER BY id DESC LIMIT 100').all(shop)}:{})}
+ return {login,shop,site:config(),...(login==='admin'?{system:systemInfo()}:{}),rev:rev(),items:rows(shop),...(shop===login?{users,audit:sql('SELECT * FROM audit WHERE shop=? ORDER BY id DESC LIMIT 100').all(shop)}:{})}
 }
 function mutate(b,login){
  if(b.rev!==rev())fail('Данные изменились. Обновите страницу')
@@ -43,7 +50,22 @@ function mutate(b,login){
  const change=(r,d)=>sql('UPDATE items SET data=? WHERE id=?').run(JSON.stringify({...r,...d}),r.id)
  const r=find(b.id),d=b.data||{}
  let detail=''
- if(b.action==='invite'||b.action==='toggle'){
+ if(config().paused&&login!=='admin')fail('Сайт временно доступен только для просмотра')
+ if(b.action==='platform'){
+  if(login!=='admin')fail('Нет доступа')
+  if(typeof d.title!=='string'||!d.title.trim()||d.title.length>32||typeof d.message!=='string'||d.message.length>280)fail('Проверьте название и сообщение')
+  sql('INSERT OR REPLACE INTO platform VALUES(1,?)').run(JSON.stringify({title:d.title.trim(),message:d.message,paused:d.paused===true}))
+  detail='Настройки сайта'
+ }else if(b.action==='password'){
+  if(login!=='admin')fail('Нет доступа')
+  const [salt,hash]=user(login).hash.split(':')
+  if(!timingSafeEqual(scryptSync(b.current,salt,64),Buffer.from(hash,'hex')))fail('Неверный текущий пароль')
+  if(typeof b.password!=='string'||b.password.length<12||b.password.length>256)fail('Пароль от 12 до 256 символов')
+  const next=token()
+  sql('UPDATE users SET hash=? WHERE login=?').run(next+':'+scryptSync(b.password,next,64).toString('hex'),login)
+  for(const [k,v] of sessions)if(v.login===login)sessions.delete(k)
+  detail='Смена пароля'
+ }else if(b.action==='invite'||b.action==='toggle'){
   if(!owner||b.name===login)fail('Нет доступа')
   if(b.action==='invite'){
    if(b.role==='shop'&&login!=='admin')fail('Нет доступа')
@@ -80,6 +102,13 @@ function mutate(b,login){
   if(b.kind==='settings'&&!owner)fail('Нет доступа')
   if(b.kind==='stock'&&r&&d.tech!==r.tech&&all.some(x=>+x.stock===r.id))fail('Материал используется в заказе')
   if(typeof d.name!=='string'||!d.name.trim()||Object.entries(d).some(([k,v])=>k==='photo'?!!v&&(!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(v)||v.length>180000):!['string','number'].includes(typeof v)||String(v).length>500))fail('Проверьте поля')
+  if(b.kind==='models'&&(d.shape||r?.shape)){
+   if(login!=='admin')fail('Изменять геометрию может только администратор')
+   if(!d.shape)fail('Откройте модель в конструкторе')
+   const mesh=build(d)
+   d.grams=Number((d.tech==='SLA'?mesh.volume:mesh.grams).toFixed(3))
+   if(!['FDM','SLA'].includes(d.tech)||!(Number(d.hours)>=0&&Number(d.hours)<=100000))fail('Проверьте технологию и время')
+  }
   if(b.kind==='orders'||b.kind==='templates'){
    if(d.stock){
     const stock=find(d.stock)
@@ -106,9 +135,9 @@ createServer(async(req,res)=>{
  const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))}
  try{
   if(!['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host))return json(403,{})
-  const files={'/':'index.html','/app.mjs':'app.mjs','/slicer.mjs':'slicer.mjs','/pricing.mjs':'pricing.mjs','/style.css':'style.css'}
+  const files={'/admin':'admin.html','/admin.mjs':'admin.mjs','/admin.css':'admin.css','/geometry.mjs':'geometry.mjs','/viewer.mjs':'viewer.mjs','/':'index.html','/app.mjs':'app.mjs','/slicer.mjs':'slicer.mjs','/pricing.mjs':'pricing.mjs','/style.css':'style.css'}
   if(Object.hasOwn(files,req.url)){
-   res.setHeader('Content-Type',(req.url==='/'?'text/html':req.url.endsWith('css')?'text/css':'text/javascript')+'; charset=utf-8')
+   res.setHeader('Content-Type',(files[req.url].endsWith('.html')?'text/html':req.url.endsWith('css')?'text/css':'text/javascript')+'; charset=utf-8')
    return res.end(readFileSync(new URL(files[req.url],import.meta.url)))
   }
   if(req.url!=='/api'||req.method!=='POST'||req.headers['content-type']!=='application/json'||(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host))return json(403,{})

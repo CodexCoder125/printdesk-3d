@@ -1,9 +1,29 @@
+import {build,shapes,stl,initial} from './geometry.mjs'
 import {sliced,parseGcode} from './slicer.mjs'
 import {deflateRawSync} from 'node:zlib'
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {price} from './pricing.mjs'
+for(const shape of Object.keys(shapes)){
+ const mesh=build({shape})
+ assert.ok(mesh.volume>0)
+ const binary=stl(mesh)
+ assert.equal(binary.byteLength,84+50*mesh.triangles.length)
+ assert.equal(new DataView(binary).getUint32(80,true),mesh.triangles.length)
+ const edges=new Map()
+ for(const tri of mesh.triangles){
+  for(let i=0;i<3;i++){
+   const a=tri[i].join(),b=tri[(i+1)%3].join()
+   const key=[a,b].sort().join('/')
+   const edge=edges.get(key)||[0,0]
+   edge[0]++;edge[1]+=a<b?1:-1;edges.set(key,edge)
+  }
+ }
+ assert.ok([...edges.values()].every(([n,d])=>n===2&&!d),shape)
+}
+assert.ok(Math.abs(build({shape:'block',width:10,height:10,depth:10}).volume-1)<1e-10)
+assert.throws(()=>build({shape:'tube',width:10,wall:6}))
 const data={name:'Кронштейн',count:2,grams:50,rate:1000,hours:2,watts:100,power:5,machine:50000,life:5000,minutes:30,wage:400,pack:20,shipping:0,tax:5,commission:5,target:100,mode:'Прибыль',tech:'FDM'}
 assert.equal(price(data).cost,362)
 assert.ok(Math.abs(price(data).profit-100)<1e-6)
@@ -65,6 +85,9 @@ try{
  cookie=owner
  await call('invite',{name:'studio',password,role:'shop'})
  const studio=await call('login',{name:'studio',password})
+ assert.equal(studio.system,undefined)
+ await call('platform',{data:{title:'Test',message:''}},400)
+ await call('save',{kind:'models',data:{...initial,name:'Vase',tech:'FDM',hours:2}},400)
  assert.equal(studio.items.length,0)
  assert.equal(studio.users.length,1)
  await call('toggle',{name:'worker'},400)
@@ -78,9 +101,19 @@ try{
  const helperCookie=cookie
  cookie=owner
  assert.ok(!(await call('read')).items.some(x=>x.name==='Private client'))
+ const model=await call('save',{kind:'models',data:{...initial,name:'Vase',tech:'FDM',hours:2}})
+ assert.ok(model.items[0].grams>0)
+ await call('platform',{data:{title:'Test',message:'Hello',paused:true}})
+ cookie=helperCookie
+ await call('save',{kind:'clients',data:{name:'Client'}},400)
+ cookie=owner
  await call('toggle',{name:'studio'})
  cookie=helperCookie
  await call('read',{},401)
  await call('login',{name:'helper',password},400)
- console.log('OK: workshops, 3MF, pricing, login, stock, stages, permissions and revocation')
+ cookie=owner
+ await call('password',{current:password,password:'updated-admin-password'})
+ await call('read',{},401)
+ await call('login',{name:'admin',password:'updated-admin-password'})
+ console.log('OK: admin, meshes, STL, workshops, 3MF, pricing, login, stock, stages, permissions and revocation')
 }finally{server.kill()}

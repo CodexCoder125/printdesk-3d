@@ -43,5 +43,15 @@ footer{display:none}.bar{margin-bottom:20px}.tools{margin-bottom:14px}
 .sticky{max-height:calc(100vh - 85px);overflow:auto}
 @media(max-width:930px){.sticky{max-height:none}}
 #found button{text-align:left} .days .event:hover{background:#ffddb8}
+.adminLink,.adminShort{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:#aa4706;background:#fff0e3;font-weight:650;padding:10px 12px;border-radius:10px;font-size:14px}
+.adminLink:hover,.adminShort:hover{background:#ffe1c6}
+aside.owner .adminLink{display:flex;margin:2px 0 12px;position:sticky;top:0;z-index:2}
+.adminShort{display:none}.news{padding:12px 16px;margin-bottom:20px;border:1px solid #f6da9a;background:#fff8df;color:#834911;border-radius:10px;overflow-wrap:anywhere}
+#sortOrders{width:auto}.owner .brand{overflow:hidden}
+@media(min-width:1060px){aside.owner,aside.owner:hover{width:232px;box-shadow:none}aside.owner~main,aside.owner~header{margin-left:232px}}
+@media(max-width:1059px){.adminShort{display:inline-flex;white-space:nowrap;font-size:12px;padding:7px}.owner~header>b{display:none}}
+@media(min-width:761px) and (max-width:1059px){aside.owner:not(:hover) .adminLink{display:none}.expanded aside.owner .adminLink{display:flex}}
+@media(max-width:460px){.owner~header #global{width:62px}.owner~header button{padding:3px}}
+
 
 
