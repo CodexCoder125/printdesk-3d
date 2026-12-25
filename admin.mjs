@@ -2,7 +2,7 @@ import {build,shapes,initial,stl} from './geometry.mjs'
 import {viewer} from './viewer.mjs'
 const $=s=>document.querySelector(s),root=$('#root')
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
-const pages={studio:'Конструктор 3D',library:'Мои модели',overview:'Обзор мастерской',site:'Настройки сайта',events:'Журнал действий'}
+const pages={studio:'Конструктор 3D',library:'Мои модели',overview:'Обзор мастерской',managers:'Менеджеры',site:'Настройки сайта',events:'Журнал действий'}
 let state,page='studio',draft={},preview,mesh,timer,dirty=false,busy=false
 const action=(id,label,cl='',value='')=>`<button type="button" class="${cl}" data-action="${id}" data-value="${esc(value)}">${label}</button>`
 const list=()=>state.items.filter(x=>x.kind==='models'&&x.shape)
@@ -67,6 +67,10 @@ const operations={save:'Сохранение',move:'Движение склад�
 function content(){
  if(page==='studio')return studio()
  if(page==='library')return `<div class="row">${action('new','＋ Создать модель','primary')}<a href="/#models">Весь каталог →</a></div><div class="cards">${list().map(x=>`<article class="box"><small>${esc(shapes[x.shape])} · ${esc(x.tech)}</small><h2>${esc(x.name)}</h2><p>Высота ${esc(x.height)} мм · ${esc(x.grams)} ${x.tech==='SLA'?'мл':'г'}</p><div class="row">${action('edit','Открыть','outline',x.id)}${action('file','↓ STL','',x.id)}${action('remove','Удалить','danger',x.id)}</div></article>`).join('')||'<p>Сохранённые проекты появятся здесь.</p>'}</div>`
+ if(page==='managers')return `<section class="box"><div class="row"><a href="/#store">Управлять витриной →</a><a href="/#jobs">Заказы и камеры →</a></div><h2>Доступ к мастерской</h2>
+ <p>Менеджер работает с общим складом, моделями, принтерами, витриной, заказами и трансляциями. Настройки сайта и управление доступом остаются у администратора.</p>
+ <form id="invite"><label>Тип доступа<select name="role"><option value="manager">Менеджер мастерской</option><option value="shop">Клиент с отдельным кабинетом</option></select></label><div class="pair"><label>Логин<input required name="name" minlength="3" maxlength="32" autocomplete="off"></label><label>Пароль от 12 символов<input required type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password"></label></div><button class="primary">Создать аккаунт</button></form>
+ ${state.users.filter(u=>u.manager||u.shop===u.login&&u.login!=='admin').map(u=>'<div class="line"><b>'+(u.manager?'Менеджер · ':'Клиент · ')+esc(u.login)+'</b>'+action('toggleManager',u.active?'Отключить доступ':'Восстановить доступ','',u.login)+'</div>').join('')}</section>`
  if(page==='events')return `<section class="box">${state.system.events.filter(e=>e.operation!=='stage').map(e=>`<div class="line"><span>${new Date(e.at).toLocaleString('ru-RU')}</span><b>${esc(e.actor)}</b><span>${esc(operations[e.operation]||e.operation)}</span></div>`).join('')||'Пока нет действий'}</section>`
  if(page==='overview')return `<div class="cards">${[['Модели','models'],['Принтеры','printers'],['Материалы','stock'],['Готовые изделия','goods']].map(([title,k])=>`<article class="box"><small>${title}</small><strong>${state.items.filter(x=>x.kind===k).length}</strong></article>`).join('')}</div><div class="box"><h2>Моя мастерская</h2><div class="row"><a href="/#models">Каталог моделей →</a>${action('new','＋ Создать модель','primary')}</div></div>`
  return `<div class="workspace"><form class="box" id="platform"><h2>Моя мастерская</h2><label>Название сайта<input required name="title" maxlength="32" value="${esc(state.site.title)}"></label><label>Заметка на главной<textarea name="message" maxlength="280" rows="4">${esc(state.site.message)}</textarea></label><button class="primary">Сохранить</button></form>
@@ -127,6 +131,7 @@ root.onclick=async e=>{
  const {action:a,value:v}=b.dataset
  const x=list().find(x=>x.id===Number(v))
  if(['new','page','refresh'].includes(a)&&dirty&&!confirm('Выйти без сохранения модели?'))return
+ if(a==='toggleManager'&&await api('toggle',{name:v}))render()
  if(a==='page')go(v)
  if(a==='edit')go('studio',x)
  if(a==='new')go('studio')

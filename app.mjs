@@ -1,3 +1,4 @@
+import {salesPage,bindSales,closeSales} from './orders.mjs'
 import {entry} from './entry.mjs'
 import {presets,kinds,colors,matchHTML,modelCheck} from './fit.mjs'
 import {openEditor,original,starter,persist} from './editor.mjs'
@@ -48,16 +49,16 @@ async function api(action,extra={}){
 }
 import {build,shapes,stl} from './geometry.mjs'
 import {viewer} from './viewer.mjs'
-const nav={home:'Моя мастерская',models:'Каталог моделей',calendar:'Календарь',printers:'Принтеры',dryers:'Осушители',baths:'Ультразвуковые ванны',lamps:'UV-LED лампы',stations:'UV-станции',stock:'Филаменты и смолы',goods:'Готовые изделия',parts:'Запчасти'}
+const nav={home:'Моя мастерская',models:'Каталог моделей',calendar:'Календарь',printers:'Принтеры',dryers:'Осушители',baths:'Ультразвуковые ванны',lamps:'UV-LED лампы',stations:'UV-станции',stock:'Филаменты и смолы',goods:'Готовые изделия',parts:'Запчасти',store:'Витрина',jobs:'Заказы'}
 let state,page='home',draft={},editing=0,month=new Date(),techFilter='',preview
 const tech=['Технология','FDM','SLA']
 const aux={name:'Модель',watts:['Мощность, Вт',100],note:'Описание'}
 const fields={
  models:{name:'Название',group:'Группа',tech,material:'Материал',mx:['X, мм',0],my:['Y, мм',0],mz:['Z, мм',0],machine:'Профиль G-code',grams:['Расход, г / мл',100],hours:['Время, ч',3],note:'Примечания'},
  calendar:{name:'Событие',due:'Дата',time:'Время',note:'Описание'},
- printers:{name:'Модель',tech,bedX:['Ширина X, мм',0],bedY:['Глубина Y, мм',0],bedZ:['Высота Z, мм',0],supports:'Материалы через запятую',group:'Группа',life:['Ресурс, ч',5000],watts:['Мощность, Вт',150],status:['Состояние','Свободен','Печатает','Обслуживание']},
+ printers:{name:'Модель',tech,bedX:['Ширина X, мм',0],bedY:['Глубина Y, мм',0],bedZ:['Высота Z, мм',0],supports:'Материалы через запятую',speed:['Скорость оценки, г или мл / ч',15],camera:['Камера','usb'], group:'Группа',life:['Ресурс, ч',5000],watts:['Мощность, Вт',150],status:['Состояние','Свободен','Печатает','Обслуживание']},
  dryers:aux,baths:aux,lamps:aux,stations:aux,
- stock:{name:'Название катушки / смолы',tech,material:'Вид материала',left:['Остаток, г / мл',1000],brand:'Бренд',color:'Цвет',shelf:'Полка'},
+ stock:{name:'Название катушки / смолы',tech,material:'Вид материала',saleRate:['Тариф ₽ за г / мл · 0 из карточки',0],left:['Остаток, г / мл',1000],brand:'Бренд',color:'Цвет',shelf:'Полка'},
  goods:{name:'Изделие',sku:'Артикул',left:['Остаток, шт.',0]},
  parts:{name:'Название',shelf:'Полка',left:['Остаток',1]}
 }
@@ -76,14 +77,15 @@ function home(){
 function inputs(schema){
  return '<div class="grid">'+Object.entries(schema).map(([k,v])=>{
  const [label,...opts]=Array.isArray(v)?v:[v],num=typeof opts[0]==='number'
+ if(k==='camera')opts.push(...state.store.cameras)
  const value=draft[k]??(num?opts[0]:'')
- const control=opts.length&&!num?`<select name="${k}">${opts.map(o=>`<option ${o===value?'selected':''}>${o}</option>`).join('')}</select>`:
+ const control=opts.length&&!num?`<select name="${k}">${opts.map(o=>`<option ${o===value?'selected':''}>${o==='usb'?'USB / камера браузера':esc(o)}</option>`).join('')}</select>`:
  `<input name="${k}" type="${num?'number':k==='due'?'date':k==='time'?'time':'text'}" value="${esc(value)}" ${num?'required min="0" step="any"':k==='name'||k==='due'?'required':''} ${['material','color'].includes(k)?'list="'+k+'List"':''} maxlength="500">`
  return `<label>${label}${control}</label>`
  }).join('')+'</div>'
 }
 function go(p,d={},id=0){
- page=Object.hasOwn(nav,p)?p:'home';draft=d;editing=id;techFilter='';render();scrollTo(0,0)
+ page=state?.remote&&!['store','jobs'].includes(p)?'store':Object.hasOwn(nav,p)?p:'home';draft=d;editing=id;techFilter='';render();scrollTo(0,0)
 }
 function assortment(data){
  const groups=new Map()
@@ -96,16 +98,17 @@ function assortment(data){
  return groups.size?'<section class="card"><h2>Ассортимент</h2><div class="grid">'+[...groups].map(([key,group])=>'<div><b>'+esc(key)+'</b>'+[...group].map(([color,n])=>'<div class="line"><span>'+swatch(color)+esc(color)+'</span><strong>'+(n?+n.toFixed(2)+(key.startsWith('SLA')?' мл':' г'):'Нет в наличии')+'</strong></div>').join('')+'</div>').join('')+'</div></section>':''
 }
 function content(){
- if(page==='home')return home()
+ if(['store','jobs'].includes(page))return salesPage(state,page)
+ if(page==='home')return '<div class="orderLinks">'+btn('nav','Витрина и цены','store','primary')+btn('nav','Заказы · '+state.store.orders.length,'jobs')+'</div>'+home()
  const filter=['models','stock'].includes(page)
  const data=list(page).filter(x=>!techFilter||techFilter===x.tech)
  return (page==='calendar'?calendarView():'')+
- (filter?`<div class="bar"><div class="row">${['','FDM','SLA'].map(t=>btn('filter',t||'Все',t,t===techFilter?'active':'')).join('')}</div>${page==='models'?`<div class="row">${state.users?btn('starter','＋ Быстрый старт','','primary'):''}${studio()}</div>`:''}</div>`:'')+
+ (filter?`<div class="bar"><div class="row">${['','FDM','SLA'].map(t=>btn('filter',t||'Все',t,t===techFilter?'active':'')).join('')}</div>${page==='models'?`<div class="row">${state.users||state.store.staff?btn('starter','＋ Быстрый старт','','primary'):''}${studio()}</div>`:''}</div>`:'')+
  (page==='stock'?assortment(data):'')+
- (page==='models'&&state.users?`<label id="meshDrop"><strong>Загрузить 3D-модель</strong><span>Перетащи STL или 3MF сюда · до 80 МБ</span><b>Выбрать файл</b><input id="meshInput" type="file" accept=".stl,.3mf" aria-label="Загрузить 3D-модель"></label>`:'')+
+ (page==='models'&&(state.users||state.store.staff)?`<label id="meshDrop"><strong>Загрузить 3D-модель</strong><span>Перетащи STL или 3MF сюда · до 80 МБ</span><b>Выбрать файл</b><input id="meshInput" type="file" accept=".stl,.3mf" aria-label="Загрузить 3D-модель"></label>`:'')+
  (page==='models'?`<details class="card" ${editing?'open':''}><summary>Карточка без геометрии · данные слайсера</summary>`:'')+
  `<form class="card" id="entry">${page==='models'?'<label class="drop">Заполнить вес и время из G-code или 3MF<input type="file" id="gcode" accept=".gcode,.3mf"></label>':''}
- ${page==='printers'?'<label>Заполнить по модели<select id="preset"><option value="">Свой принтер</option>'+presets.map(([n],i)=>'<option value="'+i+'">'+n+'</option>').join('')+'</select></label><small>Проверьте область печати и дополните список материалов по паспорту принтера. 0 означает неизвестный размер.</small>':''}
+ ${page==='printers'?'<label>Заполнить по модели<select id="preset"><option value="">Свой принтер</option>'+presets.map(([n],i)=>'<option value="'+i+'">'+n+'</option>').join('')+'</select></label><small>Проверьте область печати и дополните список материалов по паспорту принтера. 0 означает неизвестный размер. Для сетевой камеры добавьте в локальный .env строку PD_CAM_DESK=http://адрес/кадр.jpg и перезапустите сайт. Выберите PD_CAM_DESK или USB.</small>':''}
  ${inputs(fields[page])}
  <datalist id="materialList"></datalist><datalist id="colorList">${Object.keys(colors).map(c=>'<option>'+c+'</option>').join('')}</datalist>
  ${page==='stock'||page==='printers'?'<div id="choices" class="row"></div>':''}
@@ -138,13 +141,19 @@ function wireEquipment(){
  refresh()
 }
 function render(){
+ closeSales()
  preview?.close();preview=null
  if(!state){entry(root,brand);return}
+ if(state.remote){
+  root.innerHTML=`<div class="clientSite"><div class="bar">${brand}${btn('logout',esc(state.login)+' · Выйти')}</div>${salesPage(state,page)}</div>`
+  bindSales({state,page,go,api});return
+ }
  root.innerHTML=`<aside class="${state.system?'owner':''}">${brand.replace('Printdesk',()=>esc(state.site.title))}${studio(null,'⬡　Админ-панель')}
- ${Object.entries(nav).map(([k,v],i)=>(['printers','stock'].includes(k)?'<hr>':'')+`<button title="${v}" data-a="nav" data-id="${k}" class="${page===k?'active':''}"><i>${Array.from('⌂◇▧▨≋≈☼◉◍▩⚙')[i]}</i><span>${v}</span></button>`).join('')}${state.users?'<hr>'+btn('export','Экспорт JSON'):''}</aside>
+ ${Object.entries(nav).map(([k,v],i)=>(['printers','stock'].includes(k)?'<hr>':'')+`<button title="${v}" data-a="nav" data-id="${k}" class="${page===k?'active':''}"><i>${Array.from('⌂◇▧▨≋≈☼◉◍▩⚙▤◎')[i]}</i><span>${v}</span></button>`).join('')}${state.users?'<hr>'+btn('export','Экспорт JSON'):''}</aside>
  <header>${btn('menu','☰')}${state.system?'<a class="adminShort" href="/admin">Админ-панель</a>':''}<b>${nav[page]}</b><input id="global" placeholder="Поиск…" autocomplete="off"><div id="found"></div>${btn('logout',esc(state.login)+' · Выйти')}</header>
  <main>${state.site.message?`<div class="news">${esc(state.site.message)}</div>`:''}<div class="bar"><h1>${nav[page]}</h1>${page==='home'?studio():''}</div>${content()}</main>
  <footer>${['home','models','stock','printers'].map((k,i)=>btn('nav',['Главная','Модели','Склад','Принтеры'][i],k)).join('')}${btn('menu','Разделы')}</footer>`
+ if(['store','jobs'].includes(page))bindSales({state,page,go,api})
  if(['models','stock','printers'].includes(page))wireEquipment()
  if(page==='models'&&$('#meshInput')){
   const zone=$('#meshDrop')
@@ -234,5 +243,5 @@ root.onclick=async e=>{
  if(a==='stl')saveBlob(stl(build(find(id))),'model-'+id+'.stl')
  if(a==='export'&&state.users)saveBlob(JSON.stringify(state.items.filter(x=>Object.hasOwn(fields,x.kind)),null,2),'printdesk-'+day(new Date())+'.json')
 }
-if(await api('read'))go(location.hash==='#models'?'models':'home')
+if(await api('read'))go(['models','store','jobs'].includes(location.hash.slice(1))?location.hash.slice(1):'home')
 

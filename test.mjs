@@ -124,7 +124,7 @@ import {DatabaseSync} from 'node:sqlite'
  db.close()
 }
 const password='test-only-secret'
-const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,ADMIN_PASSWORD:password,PORT:'38317',DB_FILE:':memory:'},stdio:['ignore','pipe','inherit']})
+const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,ADMIN_PASSWORD:password,PD_PUBLIC_ORIGIN:'https://orders.example.test',PORT:'38317',DB_FILE:':memory:'},stdio:['ignore','pipe','inherit']})
 try{
  await once(server.stdout,'data')
  let cookie='',rev=0
@@ -205,5 +205,66 @@ try{
  await call('password',{current:password,password:'updated-admin-password'})
  await call('read',{},401)
  await call('login',{name:'admin',password:'updated-admin-password'})
+ await call('platform',{data:{title:'Workshop',message:'',paused:false}})
+ await call('invite',{name:'manager',role:'manager',password})
+ const manager=await call('login',{name:'manager',password})
+ assert.equal(manager.store.staff,true)
+ const managerCookie=cookie
+ const printerId=(await call('save',{kind:'printers',data:{...printer,status:'Свободен',speed:20,camera:'usb'}})).items[0].id
+ const spool=(await call('save',{kind:'stock',data:{name:'PLA red',material:'PLA',tech:'FDM',left:100,color:'Red',saleRate:2}})).items[0].id
+ const offer={name:'Stand',tech:'FDM',size:[40,50,60],grams:20,minutes:0,fixed:250,visible:true,printer:printerId}
+ const published=await call('offer',{data:offer})
+ assert.equal(published.store.offers[0].options[0].minutes,60)
+ const buyer=await call('login',{name:'isolated',password})
+ const buyerCookie=cookie
+ assert.equal(buyer.store.staff,false)
+ await call('offer',{data:offer},400)
+ const order={id:buyer.store.offers[0].id,data:{stock:spool,count:2,price:500,minutes:120}}
+ await call('buy',{...order,data:{...order.data,price:1}},400)
+ const first=(await call('buy',order)).store.orders[0]
+ await call('advance',{id:first.id,data:{stage:'Отменён'}})
+ const {request}=await import('node:http')
+ let clientCookie=''
+ const remote=(path,body)=>new Promise((resolve,reject)=>{
+  const req=request({hostname:'127.0.0.1',port:38317,path,method:body?'POST':'GET',headers:{host:'orders.example.test',origin:'https://orders.example.test',cookie:clientCookie,'content-type':'application/json'}},res=>{
+   if(res.headers['set-cookie'])clientCookie=res.headers['set-cookie'][0].split(';')[0]
+   let raw='';res.on('data',x=>raw+=x);res.on('end',()=>resolve({status:res.statusCode,raw}))
+  })
+  req.on('error',reject);req.end(body?JSON.stringify(body):undefined)
+ })
+ assert.equal((await remote('/admin')).status,403)
+ assert.equal((await remote('/api',{action:'login',name:'manager',password})).status,400)
+ const web=JSON.parse((await remote('/api',{action:'login',name:'isolated',password})).raw)
+ assert.equal(web.remote,true);assert.equal(web.items.length,0)
+ assert.equal((await remote('/api',{action:'offer'})).status,403)
+ const second=JSON.parse((await remote('/api',{action:'buy',rev,...order})).raw).store.orders[0]
+ await call('read')
+ const id=second.id
+ const stage2=(stage,status=200)=>call('advance',{id,data:{stage}},status)
+ await stage2('Печать',400)
+ cookie=managerCookie
+ const started=await stage2('Печать')
+ assert.equal(started.items.find(x=>x.id===spool).left,60)
+ assert.equal(started.items.find(x=>x.id===printerId).status,'Печатает')
+ const url='http://127.0.0.1:38317/camera/'+id
+ const frame=async(cookie,extra={})=>(await fetch(url,{...extra,headers:{cookie,...extra.headers}})).status
+ assert.equal(await frame(buyerCookie),403)
+ const live=(await call('broadcast',{id,data:{on:true}})).store.orders[0]
+ const jpeg={method:'POST',headers:{'content-type':'image/jpeg','x-stream':live.stream,origin:'http://127.0.0.1:38317'},body:Buffer.from([255,216,255,217])}
+ assert.equal(await frame(buyerCookie,jpeg),403)
+ assert.equal(await frame(managerCookie,jpeg),200)
+ assert.equal(await frame(buyerCookie),200)
+ assert.equal((await remote('/camera/'+id)).status,200)
+ const outsider=await call('register',{...registration,name:'outsider'})
+ assert.equal((await call('read')).store.orders.length,0)
+ assert.equal(await frame(cookie),403)
+ cookie=managerCookie
+ await stage2('Готов')
+ assert.equal(await frame(buyerCookie),403)
+ await stage2('Выдан')
+ const rates=await call('offer',{id:order.id,data:{...offer,fixed:0,rate:4,hourly:100,setup:50}})
+ assert.equal(rates.store.offers[0].options[0].unitPrice,140)
+ assert.equal(rates.items.find(x=>x.id===printerId).status,'Свободен')
+ console.log('OK: sales, rates, reservations, camera access and manager permissions')
  console.log('OK: admin, meshes, STL, workshops, 3MF, pricing, login, stock, stages, permissions and revocation')
 }finally{server.kill()}

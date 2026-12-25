@@ -27,6 +27,7 @@ export async function entry(root,brand){
   const form=box.querySelector('form'),msg=box.querySelector('[role=alert]')
   box.querySelector('#switch').onclick=()=>show(login?'register':'login')
   if(box.querySelector('#more'))box.querySelector('#more').onclick=()=>show('external')
+  if(info.remote){box.querySelector('#switch').remove();msg.textContent='Войдите под логином клиента, выданным мастерской.'}
   if(login){
    if(location.hash==='#auth-error')msg.textContent='Вход не подтверждён. Повторите попытку.'
    return

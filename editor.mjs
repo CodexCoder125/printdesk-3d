@@ -167,7 +167,12 @@ export async function openEditor({items=[],file,item={},save,download,catalog=[]
    e.preventDefault()
    if(saving)return
    const copy=e.submitter?.value==='copy'
-   const data={name:f.title.value.trim()+(copy?' — копия':''),group:f.group.value,material:f.material.value,tech:f.tech.value,filename,edit,faces:source.length/9,size:bounds(output).size.map(fmt),note:f.note.value,grams:f.grams.value,hours:f.hours.value}
+   let volume=0
+   for(let i=0;i<output.length;i+=9){
+    const a=output[i],b=output[i+1],c=output[i+2],x=output[i+3],y=output[i+4],z=output[i+5],u=output[i+6],v=output[i+7],w=output[i+8]
+    volume+=a*(y*w-z*v)+b*(z*u-x*w)+c*(x*v-y*u)
+   }
+   const data={cc:Math.abs(volume)/6000,name:f.title.value.trim()+(copy?' — копия':''),group:f.group.value,material:f.material.value,tech:f.tech.value,filename,edit,faces:source.length/9,size:bounds(output).size.map(fmt),note:f.note.value,grams:f.grams.value,hours:f.hours.value}
    saving=true
    q('#meshError').textContent='Сохранение…'
    try{
