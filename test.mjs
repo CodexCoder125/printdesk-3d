@@ -41,6 +41,21 @@ assert.ok(Math.abs(volume(block)-volume(through)-Math.PI*9*12)<1)
 assert.ok(Math.abs(volume(block)-volume(mountingPlate)-4*Math.PI*9*12)<5)
 assert.ok(volume(await operate({op:'face',p:block,index:0,distance:2}))>volume(block))
 assert.ok(volume(await operate({op:'face',p:block,index:0,distance:-2}))<volume(block))
+function top(p){
+ for(let i=0;i<p.length;i+=9)if([2,5,8].every(k=>p[i+k]===12))return i/9
+}
+const plateTop=top(mountingPlate)
+assert.equal((await operate({op:'pick',p:mountingPlate,index:plateTop})).loops.length,5)
+const lifted=await operate({op:'face',p:mountingPlate,index:plateTop,distance:3})
+assert.ok(Math.abs(volume(lifted)-volume(mountingPlate)*1.25)<.1)
+const edge={p:block,index:top(block),radius:2,point:[29,19,12]}
+for(const op of ['round','bevel'])for(const perimeter of [true,false]){
+ const all=await operate({...edge,op,perimeter})
+ const single=await operate({...edge,op,perimeter,nearest:true})
+ assert.ok(volume(all)<volume(single)&&volume(single)<volume(block))
+ if(!perimeter)assert.ok(Math.abs(volume(block)-volume(all)-48*(op==='round'?4-Math.PI:2))<.6)
+}
+await assert.rejects(operate({...edge,op:'round',radius:30}))
 const pair=await operate({op:'join',p:block,other:block,offset:[30,0,0]})
 assert.ok(Math.abs(volume(pair)-90*40*12)<.01)
 await assert.rejects(operate({op:'new',shape:'washer',diameter:100}))

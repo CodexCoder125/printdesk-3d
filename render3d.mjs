@@ -33,9 +33,9 @@ export function display(canvas){
  uniform vec4 axes;
  uniform vec3 scale;
  out vec3 pos;
- flat out int face;
+ in float marked; flat out float face;
  void main(){
-  face=gl_VertexID/3;
+  face=marked;
   vec3 p=position-middle;
   float x=p.x*axes.x-p.y*axes.y,y=p.x*axes.y+p.y*axes.x;
   pos=vec3(x,y*axes.w+p.z*axes.z,y*axes.z-p.z*axes.w);
@@ -44,14 +44,13 @@ export function display(canvas){
  shader(gl.FRAGMENT_SHADER,`#version 300 es
  precision highp float;
  in vec3 pos;
- flat in int face;
- uniform int selected;
+ flat in float face;
  out vec4 color;
  void main(){
   vec3 n=normalize(cross(dFdx(pos),dFdy(pos)));
   float diffuse=max(0.,dot(n,normalize(vec3(-.5,.75,.65))));
   float rim=pow(1.-abs(n.z),3.);
-  if(face==selected){color=vec4(.03,.72,.69,1.);return;}
+  if(face>.5){color=vec4(.03,.72,.69,1.);return;}
   color=vec4(vec3(.63,.22,.055)+diffuse*vec3(.42,.36,.16)+rim*.10,1.);
  }`)
  gl.linkProgram(program);gl.useProgram(program)
@@ -59,7 +58,20 @@ export function display(canvas){
  const buffer=gl.createBuffer(),loc=k=>gl.getUniformLocation(program,k),a=gl.getAttribLocation(program,'position')
  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0)
  gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0)
- let selected=-1,mid
+ const marks=gl.createBuffer(),attr=gl.getAttribLocation(program,'marked')
+ let selected,mid
+ function select(mask){
+  if(selected===mask)return
+  selected=mask
+  if(mask){
+   const flags=new Uint8Array(count)
+   for(let i=0;i<mask.length;i++)if(mask[i])flags.fill(1,i*3,i*3+3)
+   gl.bindBuffer(gl.ARRAY_BUFFER,marks);gl.bufferData(gl.ARRAY_BUFFER,flags,gl.DYNAMIC_DRAW)
+   gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,1,gl.UNSIGNED_BYTE,false,0,0)
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
+  }else gl.disableVertexAttribArray(attr)
+  request()
+ }
  let yaw=.6,pitch=.45,zoom=1,r=1,count=0,frame,previous
  const pointers=new Map()
  function draw(){
@@ -70,7 +82,7 @@ export function display(canvas){
   const k=.85*zoom*Math.min(w,h)/r
   gl.uniform3f(loc('scale'),k/w,k/h,.9/r)
   gl.uniform4f(loc('axes'),Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch))
-  gl.uniform1i(loc('selected'),selected)
+
   gl.drawArrays(gl.TRIANGLES,0,count)
  }
  function request(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
@@ -91,7 +103,7 @@ export function display(canvas){
   }
  }
  canvas.onwheel=e=>{e.preventDefault();magnify(e.deltaY<0?1.15:1/1.15)}
- return {magnify,select(i){selected=i;request()},project(pt){
+ return {magnify,select,project(pt){
   const [x,y,z]=pt.map((a,i)=>a-mid[i]),u=x*Math.cos(yaw)-y*Math.sin(yaw),v=x*Math.sin(yaw)+y*Math.cos(yaw)
   const w=canvas.width,h=canvas.height,k=.425*zoom*Math.min(w,h)/r
   return [w/2+k*u,h/2-k*(v*Math.sin(pitch)+z*Math.cos(pitch)),v*Math.cos(pitch)-z*Math.sin(pitch)]
@@ -102,5 +114,5 @@ export function display(canvas){
   for(let i=0;i<p.length;i+=3)radius=Math.max(radius,(p[i]-center[0])**2+(p[i+1]-center[1])**2+(p[i+2]-center[2])**2)
   r=Math.sqrt(radius);count=p.length/3
   gl.uniform3fv(loc('middle'),center);gl.bufferData(gl.ARRAY_BUFFER,p,gl.STATIC_DRAW);request()
- },close(){observer.disconnect();cancelAnimationFrame(frame);gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.getExtension('WEBGL_lose_context')?.loseContext()}}
+ },close(){observer.disconnect();cancelAnimationFrame(frame);gl.deleteBuffer(marks);gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.getExtension('WEBGL_lose_context')?.loseContext()}}
 }

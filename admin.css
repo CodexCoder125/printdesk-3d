@@ -56,3 +56,5 @@ canvas{display:block;cursor:grab;width:100%;height:clamp(310px,53vh,680px);touch
 #solidStatus{overflow-wrap:anywhere}
 .meshDialog .meshSave{z-index:2}
 
+
+.meshStage .pullPreview{position:absolute;inset:0;pointer-events:none;height:100%;width:100%}.meshStage .pullPreview[hidden]{display:none}.meshStage canvas.pulling{cursor:ns-resize}.modelTools .row{flex-wrap:wrap}

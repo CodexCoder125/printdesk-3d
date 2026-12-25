@@ -25,7 +25,7 @@ export function viewer(canvas){
    const [x,y,z]=normal(tri)
    const light=Math.max(0,-.46*(x*cs-y*sn)-.58*(y*cs+x*sn)+.68*z)
    const tone=Math.round(31+light*34+Math.max(0,y*cs+x*sn)*12)
-   faces.push([a,b,c,a[2]+b[2]+c[2],idx===selected?-1:tone])
+   faces.push([a,b,c,a[2]+b[2]+c[2],selected?.[idx]?-1:tone])
   }
   faces.sort((a,b)=>a[3]-b[3])
   ctx.lineWidth=.65;ctx.lineJoin='round'

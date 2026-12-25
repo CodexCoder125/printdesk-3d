@@ -87,3 +87,5 @@ aside.owner .adminLink{display:flex;margin:2px 0 12px;position:sticky;top:0;z-in
 
 
 
+
+.meshStage .pullPreview{position:absolute;inset:0;pointer-events:none;height:100%;width:100%}.meshStage .pullPreview[hidden]{display:none}.meshStage canvas.pulling{cursor:ns-resize}.modelTools .row{flex-wrap:wrap}
