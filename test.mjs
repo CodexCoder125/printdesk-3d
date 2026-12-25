@@ -1,3 +1,5 @@
+import {sliced,parseGcode} from './slicer.mjs'
+import {deflateRawSync} from 'node:zlib'
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -6,6 +8,20 @@ const data={name:'Кронштейн',count:2,grams:50,rate:1000,hours:2,watts:1
 assert.equal(price(data).cost,362)
 assert.ok(Math.abs(price(data).profit-100)<1e-6)
 assert.throws(()=>price({...data,life:0}))
+const plate=price({...data,scope:'На весь стол',waste:10,extra:10,extraRate:1000,mins:30})
+assert.ok(Math.abs(plate.volume-55)<1e-6)
+assert.equal(plate.hours,2.5)
+assert.equal(plate.material,65)
+assert.equal(price({...data,mode:'Цена',target:1000,discount:10,fixed:50}).profit,398)
+assert.equal(price({...data,mode:'Наценка',target:50,base_work:'Нет'}).sale,443)
+const snippet='; filament used [g] = 21.5, 2\n; estimated printing time (normal mode) = 2h 30m'
+assert.deepEqual(parseGcode(snippet),{grams:23.5,hours:2.5})
+const fname=Buffer.from('Metadata/plate_1.gcode'),compressed=deflateRawSync(snippet)
+const header=Buffer.alloc(30),directory=Buffer.alloc(46),end=Buffer.alloc(22)
+header.writeUInt32LE(0x04034b50);header.writeUInt16LE(fname.length,26)
+directory.writeUInt32LE(0x02014b50);directory.writeUInt16LE(8,10);directory.writeUInt32LE(compressed.length,20);directory.writeUInt16LE(fname.length,28)
+end.writeUInt32LE(0x06054b50);end.writeUInt32LE(directory.length+fname.length,12);end.writeUInt32LE(header.length+fname.length+compressed.length,16)
+assert.deepEqual(await sliced(new File([header,fname,compressed,directory,fname,end],'test.3mf')),{grams:23.5,hours:2.5})
 const password='test-only-secret'
 const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,ADMIN_PASSWORD:password,PORT:'38317',DB_FILE:':memory:'},stdio:['ignore','pipe','inherit']})
 try{
@@ -31,11 +47,40 @@ try{
  assert.equal((await stage('Отменён')).items[1].left,120)
  await call('login',{name:'worker',password})
  const worker=cookie
+ await call('save',{kind:'settings',data:{name:'test'}},400)
+ await call('save',{kind:'orders',data:{...data,stock:1,scope:'На весь стол'}})
+ const moved=await call('stage',{id:3,stage:'Печать'})
+ assert.equal(moved.items.find(x=>x.id===1).left,70)
+ await call('move',{id:1,delta:-71},400)
+ await call('move',{id:1,delta:10})
+ await call('stage',{id:3,stage:'Сборка заказа'})
+ const result=await call('stage',{id:3,stage:'Отменён'})
+ assert.equal(result.items.find(x=>x.id===1).left,130)
  await call('toggle',{name:'worker'},400)
  await call('delete',{id:2},400)
  cookie=owner
  await call('toggle',{name:'worker'})
  cookie=worker
  await call('read',{},401)
- console.log('OK: pricing, login, stock, stages, permissions and revocation')
+ cookie=owner
+ await call('invite',{name:'studio',password,role:'shop'})
+ const studio=await call('login',{name:'studio',password})
+ assert.equal(studio.items.length,0)
+ assert.equal(studio.users.length,1)
+ await call('toggle',{name:'worker'},400)
+ await call('invite',{name:'helper',password})
+ await call('invite',{name:'other',role:'shop',password},400)
+ await call('delete',{id:1},400)
+ await call('save',{kind:'clients',data:{name:'Private client'}})
+ const helper=await call('login',{name:'helper',password})
+ assert.equal(helper.items.length,1)
+ assert.equal(helper.users,undefined)
+ const helperCookie=cookie
+ cookie=owner
+ assert.ok(!(await call('read')).items.some(x=>x.name==='Private client'))
+ await call('toggle',{name:'studio'})
+ cookie=helperCookie
+ await call('read',{},401)
+ await call('login',{name:'helper',password},400)
+ console.log('OK: workshops, 3MF, pricing, login, stock, stages, permissions and revocation')
 }finally{server.kill()}
