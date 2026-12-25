@@ -16,6 +16,7 @@ for(const table of ['users','items','audit']){
  if(!sql('PRAGMA table_info('+table+')').all().some(c=>c.name==='shop'))db.exec("ALTER TABLE "+table+" ADD COLUMN shop TEXT NOT NULL DEFAULT 'admin'")
 }
 db.exec("CREATE TABLE IF NOT EXISTS platform(id INTEGER PRIMARY KEY, data TEXT)")
+db.exec("CREATE TABLE IF NOT EXISTS originals(id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, bytes BLOB NOT NULL)")
 const config=()=>JSON.parse(sql('SELECT data FROM platform WHERE id=1').get()?.data||'{"title":"Printdesk","message":"","paused":false}')
 function systemInfo(){
  return {counts:sql('SELECT shop,kind,count(*) AS n FROM items GROUP BY shop,kind').all(),
@@ -51,7 +52,24 @@ function mutate(b,login){
  const r=find(b.id),d=b.data||{}
  let detail=''
  if(config().paused&&login!=='admin')fail('Сайт временно доступен только для просмотра')
- if(b.action==='platform'){
+ if(b.action==='mesh'){
+  if(!owner)fail('Нет доступа')
+  const src=find(b.source)
+  if(b.id&&(!r?.imported||r.kind!=='models'||r.id!==src?.id))fail('Модель не найдена')
+  if(!b.bytes&&(!src?.imported||src.kind!=='models'))fail('Исходник не найден')
+  const name=d.name?.trim(),filename=b.bytes?d.filename:src.filename
+  if(!name||name.length>160||typeof filename!=='string'||filename.length>300||!/[.](stl|3mf)$/i.test(filename))fail('Проверьте название')
+  if(!Array.isArray(d.edit)||d.edit.length!==6||!d.edit.every((v,i)=>Number.isFinite(v)&&Math.abs(v)<=10000&&(i>=3||Math.abs(v)>=0.00001)))fail('Проверьте масштаб и углы')
+  if(!Number.isInteger(d.faces)||d.faces<1||d.faces>1500000||!Array.isArray(d.size)||d.size.length!==3||!d.size.every(v=>Number.isFinite(v)&&v>=0&&v<=2e8))fail('Проверьте геометрию')
+  const record=JSON.stringify({name,filename,imported:true,edit:d.edit,faces:d.faces,size:d.size,tech:d.tech==='SLA'?'SLA':'FDM',group:String(d.group||'').slice(0,120),note:String(d.note||'').slice(0,500),hours:Number(d.hours)||0,grams:Number(d.grams)||0})
+  if(b.id)sql('UPDATE items SET data=? WHERE id=? AND shop=?').run(record,r.id,shop)
+  else{
+   const id=sql("INSERT INTO items(kind,data,shop) VALUES('models',?,?)").run(record,shop).lastInsertRowid
+   if(b.bytes)sql('INSERT INTO originals VALUES(?,?)').run(id,b.bytes)
+   else if(!sql('INSERT INTO originals SELECT ?,bytes FROM originals WHERE id=?').run(id,src.id).changes)fail('Нет исходного файла')
+  }
+  detail=name
+ }else if(b.action==='platform'){
   if(login!=='admin')fail('Нет доступа')
   if(typeof d.title!=='string'||!d.title.trim()||d.title.length>32||typeof d.message!=='string'||d.message.length>280)fail('Проверьте название и сообщение')
   sql('INSERT OR REPLACE INTO platform VALUES(1,?)').run(JSON.stringify({title:d.title.trim(),message:d.message,paused:d.paused===true}))
@@ -99,6 +117,7 @@ function mutate(b,login){
   sql('DELETE FROM items WHERE id=?').run(r.id)
   detail=r.name
  }else if(b.action==='save'&&['settings','markets','models','calendar','dryers','baths','lamps','stations','parts','orders','clients','stock','printers','templates','goods'].includes(b.kind)){
+  if(r?.imported||d.imported)fail('Используйте редактор 3D')
   if(b.kind==='settings'&&!owner)fail('Нет доступа')
   if(b.kind==='stock'&&r&&d.tech!==r.tech&&all.some(x=>+x.stock===r.id))fail('Материал используется в заказе')
   if(typeof d.name!=='string'||!d.name.trim()||Object.entries(d).some(([k,v])=>k==='photo'?!!v&&(!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(v)||v.length>180000):!['string','number'].includes(typeof v)||String(v).length>500))fail('Проверьте поля')
@@ -135,16 +154,39 @@ createServer(async(req,res)=>{
  const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))}
  try{
   if(!['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host))return json(403,{})
-  const files={'/admin':'admin.html','/admin.mjs':'admin.mjs','/admin.css':'admin.css','/geometry.mjs':'geometry.mjs','/viewer.mjs':'viewer.mjs','/':'index.html','/app.mjs':'app.mjs','/slicer.mjs':'slicer.mjs','/pricing.mjs':'pricing.mjs','/style.css':'style.css'}
+  const files={'/mesh.mjs':'mesh.mjs','/editor.mjs':'editor.mjs','/render3d.mjs':'render3d.mjs','/admin':'admin.html','/admin.mjs':'admin.mjs','/admin.css':'admin.css','/geometry.mjs':'geometry.mjs','/viewer.mjs':'viewer.mjs','/':'index.html','/app.mjs':'app.mjs','/slicer.mjs':'slicer.mjs','/pricing.mjs':'pricing.mjs','/style.css':'style.css'}
   if(Object.hasOwn(files,req.url)){
    res.setHeader('Content-Type',(files[req.url].endsWith('.html')?'text/html':req.url.endsWith('css')?'text/css':'text/javascript')+'; charset=utf-8')
    return res.end(readFileSync(new URL(files[req.url],import.meta.url)))
+  }
+  const sid=req.headers.cookie?.match(/(?:^|; )pd=([a-f0-9]+)/)?.[1]
+  const session=sessions.get(sid)
+  if(req.url.startsWith('/mesh/')){
+   if(!session||session.until<Date.now()||!user(session.login)?.active||!user(session.shop)?.active)return json(401,{})
+   if(req.method==='GET'&&/^[/]mesh[/][0-9]+$/.test(req.url)){
+    const item=sql('SELECT bytes FROM originals JOIN items USING(id) WHERE shop=? AND id=?').get(session.shop,Number(req.url.slice(6)))
+    if(!item)return json(404,{})
+    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'})
+    return res.end(item.bytes)
+   }
+   if(session.login!==session.shop||req.url!=='/mesh/upload'||req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host||req.headers['content-type']!=='application/octet-stream')return json(403,{})
+   const chunks=[]
+   let length=0
+   for await(const chunk of req){length+=chunk.length;if(length>80*1024*1024+16388)fail('Файл превышает 80 МБ');chunks.push(chunk)}
+   const raw=Buffer.concat(chunks),len=raw.readUInt32LE(0),bytes=raw.subarray(4+len)
+   if(!len||len>16384||!bytes.length||bytes.length>80*1024*1024)fail('Ошибка загрузки')
+   const {data,rev:version}=JSON.parse(raw.subarray(4,4+len).toString())
+   if(sessions.get(sid)!==session||session.until<Date.now())return json(401,{})
+   db.exec('BEGIN IMMEDIATE')
+   try{mutate({action:'mesh',bytes,data,rev:version},session.login);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
+   return json(200,view(session.login))
   }
   if(req.url!=='/api'||req.method!=='POST'||req.headers['content-type']!=='application/json'||(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host))return json(403,{})
   let raw=''
   req.setEncoding('utf8')
   for await(const chunk of req){raw+=chunk;if(raw.length>215000)fail('Запрос слишком большой')}
-  const b=JSON.parse(raw),sid=req.headers.cookie?.match(/(?:^|; )pd=([a-f0-9]+)/)?.[1]
+  const b=JSON.parse(raw)
+  if(b.action==='mesh')delete b.bytes
   if(b.action==='login'){
    attempts=attempts.filter(t=>Date.now()-t<60000)
    if(attempts.length>=10)fail('Повторите через минуту')

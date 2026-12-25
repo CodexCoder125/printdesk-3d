@@ -1,3 +1,4 @@
+import {readSTL,bounds,transform,binarySTL} from './mesh.mjs'
 import {build,shapes,stl,initial} from './geometry.mjs'
 import {sliced,parseGcode} from './slicer.mjs'
 import {deflateRawSync} from 'node:zlib'
@@ -24,6 +25,13 @@ for(const shape of Object.keys(shapes)){
 }
 assert.ok(Math.abs(build({shape:'block',width:10,height:10,depth:10}).volume-1)<1e-10)
 assert.throws(()=>build({shape:'tube',width:10,wall:6}))
+const sample=readSTL(stl(build({shape:'tray',width:60,depth:40,height:25})))
+assert.deepEqual(bounds(sample).size,[60,40,25])
+const edited=transform(sample,bounds(sample).center,[2,-2,2,90,0,0])
+assert.deepEqual(bounds(readSTL(binarySTL(edited))).size,[120,50,80])
+const ascii='solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 0 0\nvertex 0 3 0\nendloop\nendfacet\nendsolid a'
+assert.deepEqual(bounds(readSTL(new TextEncoder().encode(ascii).buffer)).size,[2,3,0])
+assert.throws(()=>readSTL(new ArrayBuffer(10)))
 const data={name:'Кронштейн',count:2,grams:50,rate:1000,hours:2,watts:100,power:5,machine:50000,life:5000,minutes:30,wage:400,pack:20,shipping:0,tax:5,commission:5,target:100,mode:'Прибыль',tech:'FDM'}
 assert.equal(price(data).cost,362)
 assert.ok(Math.abs(price(data).profit-100)<1e-6)

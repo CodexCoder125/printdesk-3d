@@ -1,3 +1,34 @@
+import {openEditor,original} from './editor.mjs'
+import {parseMesh,bounds,transform} from './mesh.mjs'
+import {display} from './render3d.mjs'
+async function saveMesh(data,file,id,copy){
+ let response
+ if(file){
+  const meta=new TextEncoder().encode(JSON.stringify({rev:state.rev,data}))
+  const prefix=new Uint8Array(4)
+  new DataView(prefix.buffer).setUint32(0,meta.length,true)
+  response=await fetch('/mesh/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:new Blob([prefix,meta,file])})
+ }else response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'mesh',data,source:id,id:copy?0:id,rev:state.rev})})
+ const result=await response.json()
+ if(!response.ok)throw Error(result.error||'Не удалось сохранить модель. Проверьте вход в мастерскую.')
+ state=result;go('models')
+}
+function openMesh(file,item){
+ return openEditor({file,item,save:saveMesh,download:saveBlob})
+}
+function importFile(file){
+ if(!file)return
+ if(!/\.(stl|3mf)$/i.test(file.name)){alert('Выберите STL или 3MF');return}
+ openMesh(file)
+}
+async function showImported(canvas,x){
+ try{
+  const data=await parseMesh(await original(x))
+  if(!canvas.isConnected)return
+  preview=display(canvas)
+  preview.set(transform(data,bounds(data).center,x.edit))
+ }catch(e){if(canvas.isConnected)canvas.replaceWith(document.createTextNode(e.message))}
+}
 import {sliced} from './slicer.mjs'
 const $=s=>document.querySelector(s),root=$('#root')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
@@ -39,14 +70,14 @@ const fields={
  goods:{name:'Изделие',sku:'Артикул',left:['Остаток, шт.',0]},
  parts:{name:'Название',shelf:'Полка',left:['Остаток',1]}
 }
-const featured=()=>list('models').find(x=>Object.hasOwn(shapes,x.shape))
+const featured=()=>list('models').find(x=>x.imported||Object.hasOwn(shapes,x.shape))
 const studio=(x,label='＋ Создать 3D-модель')=>state.system?`<a class="adminLink" href="/admin${x?'#model-'+x.id:''}">${label}</a>`:''
 function home(){
  const model=featured()
  const events=list('calendar').filter(x=>x.due>=day(new Date())).sort((a,b)=>a.due.localeCompare(b.due))
  return `<section class="personalHero card"><div><small>${model?'ПОСЛЕДНЯЯ 3D-МОДЕЛЬ':'ПРИМЕР ИЗ КОНСТРУКТОРА'}</small><h2>${esc(model?.name||'Спиральная ваза')}</h2>
- <p>${model?esc(model.tech)+' · '+esc(model.height)+' мм · '+esc(model.grams)+(model.tech==='SLA'?' мл':' г'):'Поверни модель мышью или пальцем. В конструкторе можно изменить форму, размеры и сохранить STL.'}</p>
- <div class="row">${studio(model,'Открыть в конструкторе')}${btn('nav','Все модели','models')}</div></div><canvas aria-label="Модель 3D"></canvas></section>
+ <p>${model?.imported?esc(model.size.join(' × '))+' мм · '+esc(model.filename):model?esc(model.tech)+' · '+esc(model.height)+' мм · '+esc(model.grams)+(model.tech==='SLA'?' мл':' г'):'Поверни модель мышью или пальцем. В конструкторе можно изменить форму, размеры и сохранить STL.'}</p>
+ <div class="row">${model?.imported?btn('mesh','Открыть в редакторе',model.id,'primary'):studio(model,'Открыть в конструкторе')}${btn('nav','Все модели','models')}</div></div><canvas aria-label="Модель 3D"></canvas></section>
  <div class="grid">${['models','printers','stock','goods'].map(k=>`<button class="card quick" data-a="nav" data-id="${k}">${nav[k]}<span class="num">${list(k).length}</span></button>`).join('')}</div>
  <div class="split"><section class="card"><div class="bar"><h2>Мои модели</h2>${btn('nav','Каталог →','models')}</div>${list('models').slice(0,6).map(x=>`<div class="line">${btn('result',esc(x.name),x.id)}<span>${esc(x.tech)} · ${esc(x.hours)} ч</span></div>`).join('')||'Сохранённые модели появятся здесь.'}</section>
  <section><div class="card"><h2>Принтеры</h2>${list('printers').map(x=>line(x.name,x.status)).join('')||btn('nav','Добавить принтер','printers')}</div><div class="card"><h2>Ближайшие события</h2>${events.slice(0,5).map(x=>line(x.name,x.due)).join('')||btn('nav','Открыть календарь','calendar')}</div></section></div>`
@@ -69,9 +100,11 @@ function content(){
  const data=list(page).filter(x=>!techFilter||techFilter===x.tech)
  return (page==='calendar'?calendarView():'')+
  (filter?`<div class="bar"><div class="row">${['','FDM','SLA'].map(t=>btn('filter',t||'Все',t,t===techFilter?'active':'')).join('')}</div>${page==='models'?studio():''}</div>`:'')+
+ (page==='models'&&state.users?`<label id="meshDrop"><strong>Загрузить 3D-модель</strong><span>Перетащи STL или 3MF сюда · до 80 МБ</span><b>Выбрать файл</b><input id="meshInput" type="file" accept=".stl,.3mf" aria-label="Загрузить 3D-модель"></label>`:'')+
+ (page==='models'?`<details class="card" ${editing?'open':''}><summary>Карточка без геометрии · данные слайсера</summary>`:'')+
  `<form class="card" id="entry">${page==='models'?'<label class="drop">Заполнить вес и время из G-code или 3MF<input type="file" id="gcode" accept=".gcode,.3mf"></label>':''}
- ${inputs(fields[page])}<div class="row"><button class="primary">${editing?'Сохранить':page==='models'?'Добавить в каталог':'Добавить'}</button>${editing?btn('cancel','Отмена'):''}</div></form>
- <div class="grid">${data.map(x=>`<article><h2>${esc(x.name)}</h2>${Object.entries(fields[page]).slice(1).filter(([k])=>x[k]!==undefined&&x[k]!=='').map(([k,v])=>line(Array.isArray(v)?v[0]:v,x[k])).join('')}<hr><div class="row">${page==='stock'?btn('receive','Приход',x.id)+btn('issue','Списание',x.id):''}${x.shape?studio(x,'Конструктор')+btn('stl','↓ STL',x.id):btn('edit','Изменить',x.id)}${state.users?btn('delete','Удалить',x.id):''}</div></article>`).join('')}</div>`
+ ${inputs(fields[page])}<div class="row"><button class="primary">${editing?'Сохранить':page==='models'?'Добавить в каталог':'Добавить'}</button>${editing?btn('cancel','Отмена'):''}</div></form>${page==='models'?'</details>':''}
+ <div class="grid">${data.map(x=>`<article>${x.imported?`<small>${esc(x.filename.split('.').pop().toUpperCase())} · ${esc(x.size.join(' × '))} мм</small>`:''}<h2>${esc(x.name)}</h2>${Object.entries(fields[page]).slice(1).filter(([k])=>x[k]!==undefined&&x[k]!=='').map(([k,v])=>line(Array.isArray(v)?v[0]:v,x[k])).join('')}<hr><div class="row">${page==='stock'?btn('receive','Приход',x.id)+btn('issue','Списание',x.id):''}${x.imported?btn('mesh','Смотреть и редактировать',x.id,'primary'):x.shape?studio(x,'Конструктор')+btn('stl','↓ STL',x.id):btn('edit','Изменить',x.id)}${state.users?btn('delete','Удалить',x.id):''}</div></article>`).join('')}</div>`
 }
 function render(){
  preview?.close();preview=null
@@ -81,7 +114,14 @@ function render(){
  <header>${btn('menu','☰')}${state.system?'<a class="adminShort" href="/admin">Админ-панель</a>':''}<b>${nav[page]}</b><input id="global" placeholder="Поиск…" autocomplete="off"><div id="found"></div>${btn('logout',esc(state.login)+' · Выйти')}</header>
  <main>${state.site.message?`<div class="news">${esc(state.site.message)}</div>`:''}<div class="bar"><h1>${nav[page]}</h1>${page==='home'?studio():''}</div>${content()}</main>
  <footer>${['home','models','stock','printers'].map((k,i)=>btn('nav',['Главная','Модели','Склад','Принтеры'][i],k)).join('')}${btn('menu','Разделы')}</footer>`
- if(page==='home'){preview=viewer($('canvas'));preview.set(build(featured()||{}))}
+ if(page==='models'&&$('#meshInput')){
+  const zone=$('#meshDrop')
+  zone.ondragover=e=>{e.preventDefault();zone.classList.add('dragging')}
+  zone.ondragleave=()=>zone.classList.remove('dragging')
+  zone.ondrop=e=>{e.preventDefault();zone.classList.remove('dragging');importFile(e.dataTransfer.files[0])}
+ }
+ if(page==='home'&&featured()?.imported)showImported($('canvas'),featured())
+ else if(page==='home'){preview=viewer($('canvas'));preview.set(build(featured()||{}))}
 }
 root.oninput=e=>{
  if(e.target.id!=='global')return
@@ -89,6 +129,7 @@ root.oninput=e=>{
  $('#found').innerHTML=q?state.items.filter(x=>Object.hasOwn(fields,x.kind)&&(x.name+' '+x.id).toLowerCase().includes(q)).slice(0,10).map(x=>btn('result',esc(nav[x.kind]+' · '+x.name),x.id)).join('')||'Нет результатов':''
 }
 root.onchange=async({target:t})=>{
+ if(t.id==='meshInput'){const file=t.files[0];t.value='';importFile(file);return}
  if(t.id!=='gcode'||!t.files.length)return
  try{
  const file=t.files[0],{grams,hours}=await sliced(file)
@@ -118,6 +159,7 @@ root.onclick=async e=>{
  if(a==='logout'){sessionStorage.removeItem('draft-'+state.login);await api('logout')}
  if(a==='filter'){techFilter=id;draft=id?{tech:id}:{};editing=0;render()}
  if(a==='cancel')go(page)
+ if(a==='mesh'||(a==='result'&&find(id)?.imported)){openMesh(null,find(id));return}
  if(a==='edit'||a==='result'){
   const x=find(id)
   if(x.shape&&state.system)location.href='/admin#model-'+x.id
