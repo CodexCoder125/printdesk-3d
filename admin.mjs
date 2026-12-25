@@ -2,7 +2,7 @@ import {build,shapes,initial,stl} from './geometry.mjs'
 import {viewer} from './viewer.mjs'
 const $=s=>document.querySelector(s),root=$('#root')
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
-const pages={studio:'Конструктор 3D',library:'Мои модели',overview:'Обзор сайта',access:'Мастерские и доступ',site:'Настройки сайта',events:'Журнал действий'}
+const pages={studio:'Конструктор 3D',library:'Мои модели',overview:'Обзор мастерской',site:'Настройки сайта',events:'Журнал действий'}
 let state,page='studio',draft={},preview,mesh,timer,dirty=false,busy=false
 const action=(id,label,cl='',value='')=>`<button type="button" class="${cl}" data-action="${id}" data-value="${esc(value)}">${label}</button>`
 const list=()=>state.items.filter(x=>x.kind==='models'&&x.shape)
@@ -41,7 +41,7 @@ function studio(){
  <div class="pair"><label>Технология<select name="tech"><option>FDM</option><option ${draft.tech==='SLA'?'selected':''}>SLA</option></select></label><label>Группа<input name="group" value="${value('group','3D-студия')}"></label></div>
  <p id="error" role="alert"></p>
  <button class="primary">${draft.id?'Сохранить изменения':'Сохранить в каталог'}</button>
- ${draft.id?action('copy','Сохранить копию')+action('price','Открыть в калькуляторе'):''}
+ ${draft.id?action('copy','Сохранить копию'):''}
  </section></form>`
 }
 function update(){
@@ -63,18 +63,13 @@ function update(){
  }catch(e){mesh=null;$('#metrics').textContent=$('#error').textContent=e.message}
  preview.set(mesh)
 }
-const operations={save:'Сохранение',stage:'Этап заказа',move:'Движение склада',toggle:'Изменение доступа',invite:'Создание аккаунта',delete:'Удаление',platform:'Настройки сайта',password:'Смена пароля'}
+const operations={save:'Сохранение',move:'Движение склада',toggle:'Изменение доступа',invite:'Создание аккаунта',delete:'Удаление',platform:'Настройки сайта',password:'Смена пароля'}
 function content(){
  if(page==='studio')return studio()
  if(page==='library')return `<div class="row">${action('new','＋ Создать модель','primary')}<a href="/#models">Весь каталог →</a></div><div class="cards">${list().map(x=>`<article class="box"><small>${esc(shapes[x.shape])} · ${esc(x.tech)}</small><h2>${esc(x.name)}</h2><p>Высота ${esc(x.height)} мм · ${esc(x.grams)} ${x.tech==='SLA'?'мл':'г'}</p><div class="row">${action('edit','Открыть','outline',x.id)}${action('file','↓ STL','',x.id)}${action('remove','Удалить','danger',x.id)}</div></article>`).join('')||'<p>Сохранённые проекты появятся здесь.</p>'}</div>`
- if(page==='events')return `<section class="box">${state.system.events.map(e=>`<div class="line"><span>${new Date(e.at).toLocaleString('ru-RU')}</span><b>${esc(e.actor)}</b><span>${esc(operations[e.operation]||e.operation)}</span></div>`).join('')||'Пока нет действий'}</section>`
- const shops=state.users.filter(u=>u.shop===u.login)
- const count=(kind,shop)=>state.system.counts.filter(c=>c.kind===kind&&(!shop||c.shop===shop)).reduce((a,c)=>a+c.n,0)
- if(page==='overview')return `<div class="cards">${[['Мастерские',shops.length],['Аккаунты',state.users.length],['Заказы',count('orders')],['Модели',count('models')]].map(([k,n])=>`<article class="box"><small>${k}</small><strong>${n}</strong></article>`).join('')}</div>
- <div class="box"><h2>По мастерским</h2>${shops.map(x=>`<div class="line"><b>${esc(x.login)}</b><span>Заказов · ${count('orders',x.login)}</span><span>Принтеров · ${count('printers',x.login)}</span><span>Моделей · ${count('models',x.login)}</span></div>`).join('')}</div>`
- if(page==='access')return `<div class="workspace"><div class="box"><h2>Учётные записи</h2>${state.users.map(x=>`<div class="line"><div><b>${esc(x.login)}</b><small>${x.login==='admin'?'Главный администратор':x.shop===x.login?'Владелец':'Команда · '+esc(x.shop)}</small></div><span>${x.active&&shops.find(s=>s.login===x.shop)?.active?'Активен':'Нет доступа'}</span>${x.login!=='admin'?action('toggle',x.active?'Отключить':'Включить','',x.login):''}</div>`).join('')}<p>Отключение владельца закрывает доступ всей мастерской.</p></div>
- <form class="box" id="invite"><h2>Новая учётная запись</h2><label>Логин<input required name="name" minlength="3" maxlength="32" autocomplete="off"></label><label>Пароль<input type="password" required minlength="12" name="password" autocomplete="new-password"></label><label>Роль<select name="role"><option value="shop">Владелец новой мастерской</option><option value="staff">Сотрудник моей мастерской</option></select></label><button class="primary">Создать</button></form></div>`
- return `<div class="workspace"><form class="box" id="platform"><h2>Оформление и доступ</h2><label>Название сайта<input required name="title" maxlength="32" value="${esc(state.site.title)}"></label><label>Объявление для всех мастерских<textarea name="message" maxlength="280" rows="4">${esc(state.site.message)}</textarea></label><label class="check"><input type="checkbox" name="paused" ${state.site.paused?'checked':''}> Запретить изменения всем, кроме admin</label><button class="primary">Сохранить</button></form>
+ if(page==='events')return `<section class="box">${state.system.events.filter(e=>e.operation!=='stage').map(e=>`<div class="line"><span>${new Date(e.at).toLocaleString('ru-RU')}</span><b>${esc(e.actor)}</b><span>${esc(operations[e.operation]||e.operation)}</span></div>`).join('')||'Пока нет действий'}</section>`
+ if(page==='overview')return `<div class="cards">${[['Модели','models'],['Принтеры','printers'],['Материалы','stock'],['Готовые изделия','goods']].map(([title,k])=>`<article class="box"><small>${title}</small><strong>${state.items.filter(x=>x.kind===k).length}</strong></article>`).join('')}</div><div class="box"><h2>Моя мастерская</h2><div class="row"><a href="/#models">Каталог моделей →</a>${action('new','＋ Создать модель','primary')}</div></div>`
+ return `<div class="workspace"><form class="box" id="platform"><h2>Моя мастерская</h2><label>Название сайта<input required name="title" maxlength="32" value="${esc(state.site.title)}"></label><label>Заметка на главной<textarea name="message" maxlength="280" rows="4">${esc(state.site.message)}</textarea></label><button class="primary">Сохранить</button></form>
  <form class="box" id="password"><h2>Смена пароля admin</h2><label>Текущий пароль<input required name="current" type="password" autocomplete="current-password"></label><label>Новый пароль<input required name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password"></label><p>После изменения потребуется войти заново.</p><button class="primary">Изменить пароль</button></form></div>`
 }
 
@@ -120,7 +115,7 @@ root.onsubmit=async e=>{
  e.preventDefault()
  const f=e.target,data=Object.fromEntries(new FormData(f))
  if(f.id==='studio'){await save();return}
- if(f.id==='platform')data.paused=!!data.paused
+ if(f.id==='platform')data.paused=state.site.paused
  if(await api(f.id,f.id==='platform'?{data}:data)){
   if(f.id==='password'){location.href='/';return}
   render();note('Изменения сохранены')
@@ -136,15 +131,11 @@ root.onclick=async e=>{
  if(a==='edit')go('studio',x)
  if(a==='new')go('studio')
  if(a==='copy')await save(true)
- if(a==='price'){
-  if(dirty)await save()
-  if(!dirty)location.href='/#price-'+draft.id
- }
+
  if(a==='download'&&mesh)download(mesh,$('#studio').elements.name.value)
  if(a==='file')download(build(x),x.name)
  if(a==='plus'||a==='minus')preview.magnify(a==='plus'?1.2:1/1.2)
  if(a==='reset')preview.reset()
- if(a==='toggle'&&confirm('Изменить доступ для '+v+'?')&&await api('toggle',{name:v}))render()
  if(a==='remove'&&confirm('Удалить '+x.name+' из каталога?')&&await api('delete',{id:x.id}))render()
  if(a==='refresh'&&await api('read'))go(page,draft.id?list().find(x=>x.id===draft.id):{})
 }

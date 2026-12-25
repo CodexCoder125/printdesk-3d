@@ -52,6 +52,12 @@ aside.owner .adminLink{display:flex;margin:2px 0 12px;position:sticky;top:0;z-in
 @media(max-width:1059px){.adminShort{display:inline-flex;white-space:nowrap;font-size:12px;padding:7px}.owner~header>b{display:none}}
 @media(min-width:761px) and (max-width:1059px){aside.owner:not(:hover) .adminLink{display:none}.expanded aside.owner .adminLink{display:flex}}
 @media(max-width:460px){.owner~header #global{width:62px}.owner~header button{padding:3px}}
+.personalHero{display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:0;overflow:hidden}
+.personalHero>div{padding:28px}.personalHero h2{font-size:28px;margin:8px 0}.personalHero p{color:#657186;margin-bottom:22px}
+.personalHero canvas{width:100%;height:290px;display:block;touch-action:none;cursor:grab;background:radial-gradient(#d7dbe3 1px,transparent 1.3px) center/18px 18px,#f6f7fa}
+.quick{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:16px;font-size:14px}.quick:hover{border-color:#ed8d47}
+@media(max-width:760px){.personalHero{grid-template-columns:1fr}.personalHero canvas{grid-row:1;height:230px}.personalHero>div{padding:16px}.personalHero h2{font-size:22px}.quick{font-size:13px}.quick .num{font-size:20px}}
+
 
 
 
