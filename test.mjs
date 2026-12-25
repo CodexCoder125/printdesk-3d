@@ -1,3 +1,4 @@
+import {operate} from './solid.mjs'
 import {readSTL,bounds,transform,binarySTL} from './mesh.mjs'
 import {build,shapes,stl,initial} from './geometry.mjs'
 import {sliced,parseGcode} from './slicer.mjs'
@@ -25,6 +26,24 @@ for(const shape of Object.keys(shapes)){
 }
 assert.ok(Math.abs(build({shape:'block',width:10,height:10,depth:10}).volume-1)<1e-10)
 assert.throws(()=>build({shape:'tube',width:10,wall:6}))
+const block=await operate({op:'new',size:[60,40,12]})
+const through=await operate({op:'hole',p:block,diameter:6,depth:0})
+const mountingPlate=await operate({op:'new',shape:'plate',size:[60,40,12],diameter:6,inset:8})
+function volume(p){
+ let sum=0
+ for(let i=0;i<p.length;i+=9){
+  const [x,y,z,a,b,c,d,e,f]=p.subarray(i,i+9)
+  sum+=x*(b*f-c*e)+y*(c*d-a*f)+z*(a*e-b*d)
+ }
+ return sum/6
+}
+assert.ok(Math.abs(volume(block)-volume(through)-Math.PI*9*12)<1)
+assert.ok(Math.abs(volume(block)-volume(mountingPlate)-4*Math.PI*9*12)<5)
+assert.ok(volume(await operate({op:'face',p:block,index:0,distance:2}))>volume(block))
+assert.ok(volume(await operate({op:'face',p:block,index:0,distance:-2}))<volume(block))
+const pair=await operate({op:'join',p:block,other:block,offset:[30,0,0]})
+assert.ok(Math.abs(volume(pair)-90*40*12)<.01)
+await assert.rejects(operate({op:'new',shape:'washer',diameter:100}))
 const sample=readSTL(stl(build({shape:'tray',width:60,depth:40,height:25})))
 assert.deepEqual(bounds(sample).size,[60,40,25])
 const edited=transform(sample,bounds(sample).center,[2,-2,2,90,0,0])

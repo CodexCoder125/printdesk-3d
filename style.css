@@ -71,6 +71,17 @@ aside.owner .adminLink{display:flex;margin:2px 0 12px;position:sticky;top:0;z-in
 .meshCheck{display:flex;align-items:center;gap:8px;margin-top:6px}.meshCheck input{width:auto;accent-color:#ed751c}
 .meshDialog button:disabled{opacity:.45;cursor:default}.meshSave{position:sticky;bottom:-20px;background:white;padding:12px 0}#meshError{color:#b02e19}
 @media(max-width:820px){.meshLayout{display:block}.meshLeft{position:static}.meshDialog{padding:14px}.meshStage canvas{height:36vh}.meshSave{bottom:-14px}.meshDialog .line{flex-wrap:wrap}.meshDialog .row{gap:5px}}
+.modelTools{border:1px solid #e5e8ed;background:#f8fafc;border-radius:12px;padding:10px;margin:8px 0 16px}
+.modelTools .row{gap:5px;margin:4px 0}.modelTools button{font-size:12px;padding:7px 8px}
+.modelTools [data-run=apply]{background:#cb5400;color:white}.modelTools small,.modelTools #pickInfo{display:block;margin:8px 0;font-size:12px}
+#pickInfo{color:#067771;font-weight:600}#solidStatus:not(:empty){padding:9px 0 0;font-size:13px}
+.startShape{max-width:475px}.startShape .primary{margin-top:14px}
+.meshDialog [hidden],.startShape [hidden]{display:none!important}
+.modelTools .active,.modelTools .active:hover,.meshAxes .active{background:#c95108;color:white}
+#solidStatus{overflow-wrap:anywhere}
+.meshDialog .meshSave{z-index:2}
+
+
 
 
 

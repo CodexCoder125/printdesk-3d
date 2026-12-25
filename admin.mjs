@@ -31,7 +31,7 @@ function studio(){
  <div class="stage"><canvas aria-label="Вращаемая трёхмерная модель"></canvas>
  <div class="badge">3D　/　мм</div><div class="zoom">${action('plus','＋')}${action('minus','−')}${action('reset','Сбросить вид')}</div>
  <div class="hint">Тяни для вращения · Колесо для масштаба</div></div>
- <div id="metrics"></div><div class="row">${action('download','↓ Скачать STL','outline')}${action('new','＋ Новая модель')}</div>
+ <div id="metrics"></div><div class="row">${action('solid','Отверстия и грани','outline')}${action('download','↓ Скачать STL','outline')}${action('new','＋ Новая модель')}</div>
  <p>Расход рассчитан для сплошной детали. Перед печатью проверь вес, время и поддержки в слайсере.</p></section>
  <section class="box"><h2>Параметры модели</h2>
  <label>Название<input required maxlength="100" name="name" value="${value('name','Спиральная ваза')}"></label>
@@ -132,6 +132,21 @@ root.onclick=async e=>{
  if(a==='new')go('studio')
  if(a==='copy')await save(true)
 
+ if(a==='solid'&&mesh&&$('#studio').reportValidity()){
+  const {openEditor,persist}=await import('./editor.mjs')
+  const f=$('#studio').elements
+  await openEditor({
+   file:new File([stl(mesh)],f.name.value+'.stl'),
+   item:{name:f.name.value,tech:f.tech.value,group:f.group.value,hours:f.hours.value},
+   catalog:state.items.filter(o=>o.kind==='models'),
+   download:(bytes,name)=>{
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([bytes]));a.download=name;a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+   },
+   save:async(...args)=>{state=await persist(state,...args);note('Сохранено в каталоге мастерской')}
+  })
+ }
  if(a==='download'&&mesh)download(mesh,$('#studio').elements.name.value)
  if(a==='file')download(build(x),x.name)
  if(a==='plus'||a==='minus')preview.magnify(a==='plus'?1.2:1/1.2)

@@ -150,13 +150,13 @@ function mutate(b,login){
 let attempts=[]
 createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
- res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+ res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
  const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))}
  try{
   if(!['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host))return json(403,{})
-  const files={'/mesh.mjs':'mesh.mjs','/editor.mjs':'editor.mjs','/render3d.mjs':'render3d.mjs','/admin':'admin.html','/admin.mjs':'admin.mjs','/admin.css':'admin.css','/geometry.mjs':'geometry.mjs','/viewer.mjs':'viewer.mjs','/':'index.html','/app.mjs':'app.mjs','/slicer.mjs':'slicer.mjs','/pricing.mjs':'pricing.mjs','/style.css':'style.css'}
+  const files={'/tools.mjs':'tools.mjs','/solid.mjs':'solid.mjs','/manifold.mjs':'manifold.mjs','/manifold.wasm':'manifold.wasm','/mesh.mjs':'mesh.mjs','/editor.mjs':'editor.mjs','/render3d.mjs':'render3d.mjs','/admin':'admin.html','/admin.mjs':'admin.mjs','/admin.css':'admin.css','/geometry.mjs':'geometry.mjs','/viewer.mjs':'viewer.mjs','/':'index.html','/app.mjs':'app.mjs','/slicer.mjs':'slicer.mjs','/pricing.mjs':'pricing.mjs','/style.css':'style.css'}
   if(Object.hasOwn(files,req.url)){
-   res.setHeader('Content-Type',(files[req.url].endsWith('.html')?'text/html':req.url.endsWith('css')?'text/css':'text/javascript')+'; charset=utf-8')
+   res.setHeader('Content-Type',req.url.endsWith('.wasm')?'application/wasm':(files[req.url].endsWith('.html')?'text/html':req.url.endsWith('css')?'text/css':'text/javascript')+'; charset=utf-8')
    return res.end(readFileSync(new URL(files[req.url],import.meta.url)))
   }
   const sid=req.headers.cookie?.match(/(?:^|; )pd=([a-f0-9]+)/)?.[1]

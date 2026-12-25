@@ -4,8 +4,10 @@ export function display(canvas){
  const gl=canvas.getContext('webgl2',{antialias:true,alpha:true})
  if(!gl){
   const fallback=viewer(canvas)
-  return {...fallback,set(p){
+  let shift
+  return {...fallback,project(pt){const v=fallback.project(pt.map((x,i)=>x-shift[i]));return v&&[v[0],v[1],-v[2]]},set(p){
    const {center,size}=bounds(p),triangles=[]
+   shift=[center[0],center[1],center[2]-size[2]/2]
    let radius=0
    for(let i=0;i<p.length;i+=9){
     const face=[]
@@ -31,7 +33,9 @@ export function display(canvas){
  uniform vec4 axes;
  uniform vec3 scale;
  out vec3 pos;
+ flat out int face;
  void main(){
+  face=gl_VertexID/3;
   vec3 p=position-middle;
   float x=p.x*axes.x-p.y*axes.y,y=p.x*axes.y+p.y*axes.x;
   pos=vec3(x,y*axes.w+p.z*axes.z,y*axes.z-p.z*axes.w);
@@ -40,11 +44,14 @@ export function display(canvas){
  shader(gl.FRAGMENT_SHADER,`#version 300 es
  precision highp float;
  in vec3 pos;
+ flat in int face;
+ uniform int selected;
  out vec4 color;
  void main(){
   vec3 n=normalize(cross(dFdx(pos),dFdy(pos)));
   float diffuse=max(0.,dot(n,normalize(vec3(-.5,.75,.65))));
   float rim=pow(1.-abs(n.z),3.);
+  if(face==selected){color=vec4(.03,.72,.69,1.);return;}
   color=vec4(vec3(.63,.22,.055)+diffuse*vec3(.42,.36,.16)+rim*.10,1.);
  }`)
  gl.linkProgram(program);gl.useProgram(program)
@@ -52,6 +59,7 @@ export function display(canvas){
  const buffer=gl.createBuffer(),loc=k=>gl.getUniformLocation(program,k),a=gl.getAttribLocation(program,'position')
  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0)
  gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0)
+ let selected=-1,mid
  let yaw=.6,pitch=.45,zoom=1,r=1,count=0,frame,previous
  const pointers=new Map()
  function draw(){
@@ -62,6 +70,7 @@ export function display(canvas){
   const k=.85*zoom*Math.min(w,h)/r
   gl.uniform3f(loc('scale'),k/w,k/h,.9/r)
   gl.uniform4f(loc('axes'),Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch))
+  gl.uniform1i(loc('selected'),selected)
   gl.drawArrays(gl.TRIANGLES,0,count)
  }
  function request(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
@@ -82,8 +91,13 @@ export function display(canvas){
   }
  }
  canvas.onwheel=e=>{e.preventDefault();magnify(e.deltaY<0?1.15:1/1.15)}
- return {magnify,reset(){zoom=1;yaw=.6;pitch=.45;request()},set(p){
+ return {magnify,select(i){selected=i;request()},project(pt){
+  const [x,y,z]=pt.map((a,i)=>a-mid[i]),u=x*Math.cos(yaw)-y*Math.sin(yaw),v=x*Math.sin(yaw)+y*Math.cos(yaw)
+  const w=canvas.width,h=canvas.height,k=.425*zoom*Math.min(w,h)/r
+  return [w/2+k*u,h/2-k*(v*Math.sin(pitch)+z*Math.cos(pitch)),v*Math.cos(pitch)-z*Math.sin(pitch)]
+ },reset(){zoom=1;yaw=.6;pitch=.45;request()},set(p){
   const {center}=bounds(p)
+  mid=center
   let radius=0
   for(let i=0;i<p.length;i+=3)radius=Math.max(radius,(p[i]-center[0])**2+(p[i+1]-center[1])**2+(p[i+2]-center[2])**2)
   r=Math.sqrt(radius);count=p.length/3
